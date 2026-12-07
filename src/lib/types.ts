@@ -20,6 +20,8 @@ export interface Product {
   opened_on: string | null
   thumb_path: string | null
   notes: string
+  frozen_on: string | null
+  freezer_tip: string
   status: 'attivo' | 'consumato' | 'buttato'
   added_by: string | null
   created_at: string

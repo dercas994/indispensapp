@@ -4,11 +4,15 @@ import { useProducts } from '../lib/useProducts'
 import type { Hub, Location, Product } from '../lib/types'
 import { categoryOf } from '../lib/categories'
 import { daysUntil, urgency } from '../lib/dates'
-import { consumed, emptyPantry, thrown, urgentBanner } from '../lib/jokes'
+import { emptyPantry, urgentBanner } from '../lib/jokes'
 import ProductSheet from './ProductSheet'
 import { useThumbs } from '../lib/thumbs'
 import Mascot, { type Mood } from './Mascot'
-import { IconAll, IconCheck, IconFridge, IconMinus, IconPlus, IconSearch, IconShelf, IconSnow, IconTrash } from './Icons'
+import { IconAll, IconCheck, IconFridge, IconMinus, IconPlus, IconSearch, IconShelf, IconSnow, IconThaw, IconTrash } from './Icons'
+import UseSheet from './UseSheet'
+import FreezeSheet from './FreezeSheet'
+import { undoToast } from './actions'
+import { fmtQty } from '../lib/qty'
 import { toast } from './Toast'
 import InstallBanner from './InstallBanner'
 
@@ -35,6 +39,8 @@ export default function Pantry({ hub }: { hub: Hub }) {
   const [filter, setFilter] = useState<Filter>('tutto')
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<Product | 'nuovo' | null>(null)
+  const [using, setUsing] = useState<Product | null>(null)
+  const [freezing, setFreezing] = useState<Product | null>(null)
   const thumb = useThumbs((items ?? []).map(p => p.thumb_path))
 
   const counts = useMemo(() => {
@@ -63,16 +69,15 @@ export default function Pantry({ hub }: { hub: Hub }) {
     (filter === 'tutto' || p.location === filter) &&
     (!query || (p.name + ' ' + p.brand).toLowerCase().includes(query.toLowerCase())))
 
-  async function close(p: Product, status: 'consumato' | 'buttato') {
-    const { error } = await supabase.from('products').update({ status }).eq('id', p.id)
-    if (error) toast(niceError(error)); else toast(status === 'consumato' ? consumed() : thrown(), async () => {
-      await supabase.from('products').update({ status: 'attivo' }).eq('id', p.id)
-    })
+  async function useAll(p: Product, kind: 'consumato' | 'buttato') {
+    const { data, error } = await supabase.rpc('use_product', { p_product: p.id, p_kind: kind, p_amount: null })
+    if (error) { toast(niceError(error)); return }
+    undoToast(data as string, kind === 'consumato' ? 'Finito! Spreco evitato 🎉' : 'Buttato. Lo segno nelle statistiche 🫣')
   }
-  async function minusOne(p: Product) {
-    if (p.quantity <= 1) return close(p, 'consumato')
-    const { error } = await supabase.from('products').update({ quantity: p.quantity - 1 }).eq('id', p.id)
-    if (error) toast(niceError(error))
+  async function thaw(p: Product) {
+    const { data, error } = await supabase.rpc('thaw_product', { p_product: p.id, p_days: 2 })
+    if (error) { toast(niceError(error)); return }
+    undoToast(data as string, 'Fuori dal freezer: ora è in frigo, consumalo entro 2 giorni 🧊')
   }
 
   return (
@@ -122,14 +127,17 @@ export default function Pantry({ hub }: { hub: Hub }) {
                 <span className="product-text">
                   <b>{p.name}</b>
                   <small>{[p.brand, p.size].filter(Boolean).join(', ') || cat.label}</small>
-                  <span className="qty-pill">×{Number(p.quantity)}</span>
+                  <span className="qty-pill">×{fmtQty(Number(p.quantity))}{p.frozen_on ? ' · ❄️ congelato' : ''}</span>
                 </span>
                 <Stub date={p.expires_on} estimated={p.expiry_source === 'stimata'} />
               </button>
               <div className="product-actions">
-                <button className="round" title="Ne ho usato uno" aria-label="Ne ho usato uno" onClick={() => minusOne(p)}><IconMinus size={18} /></button>
-                <button className="round ok" title="Finito" aria-label="Finito" onClick={() => close(p, 'consumato')}><IconCheck size={18} /></button>
-                <button className="round bad" title="Buttato" aria-label="Buttato" onClick={() => close(p, 'buttato')}><IconTrash size={18} /></button>
+                <button className="round" title="Usato in parte" aria-label="Usato in parte" onClick={() => setUsing(p)}><IconMinus size={18} /></button>
+                <button className="round ok" title="Finito" aria-label="Finito tutto" onClick={() => useAll(p, 'consumato')}><IconCheck size={18} /></button>
+                <button className="round bad" title="Buttato" aria-label="Buttato tutto" onClick={() => useAll(p, 'buttato')}><IconTrash size={18} /></button>
+                {p.location === 'freezer'
+                  ? <button className="round ice" title="Togli dal freezer" aria-label="Togli dal freezer" onClick={() => thaw(p)}><IconThaw size={18} /></button>
+                  : <button className="round ice" title="Metti in freezer" aria-label="Metti in freezer" onClick={() => setFreezing(p)}><IconSnow size={18} /></button>}
               </div>
             </li>
           )
@@ -137,6 +145,8 @@ export default function Pantry({ hub }: { hub: Hub }) {
       </ul>
 
       <button className="fab" onClick={() => setEditing('nuovo')} aria-label="Aggiungi prodotto"><IconPlus size={28} /></button>
+      {using && <UseSheet product={using} onClose={() => setUsing(null)} />}
+      {freezing && <FreezeSheet product={freezing} onClose={() => setFreezing(null)} />}
       {editing && <ProductSheet hub={hub} product={editing === 'nuovo' ? null : editing}
         defaultLocation={filter === 'tutto' ? undefined : filter} onClose={() => setEditing(null)} />}
     </section>

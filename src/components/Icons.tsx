@@ -22,3 +22,4 @@ export const IconMinus = (p: { size?: number }) => <Svg {...p}><path d="M5.2 12.
 export const IconCheck = (p: { size?: number }) => <Svg {...p}><path d="M4.8 12.6l4.6 4.3 9.8-10.1" /></Svg>
 export const IconTrash = (p: { size?: number }) => <Svg {...p}><path d="M4.6 6.8l14.8-.1M9.4 6.6l.4-2c.1-.5.5-.8 1-.8h2.5c.5 0 .9.3 1 .8l.3 2" /><path d="M6.4 6.9l.9 11.8c.1 1 .9 1.6 1.8 1.6h5.8c1 0 1.7-.7 1.8-1.6l.8-11.8" /></Svg>
 export const IconSearch = (p: { size?: number }) => <Svg {...p}><circle cx="10.6" cy="10.5" r="6.1" /><path d="M15.2 15.3l4.7 4.6" /></Svg>
+export const IconThaw = (p: { size?: number }) => <Svg {...p}><path d="M12 3.2c2.6 3.4 5.4 6.6 5.4 10.1a5.4 5.4 0 0 1-10.8 0c0-3.5 2.8-6.7 5.4-10.1z" /><path d="M9.6 14.2c.2 1.3 1.1 2.2 2.4 2.4" /></Svg>

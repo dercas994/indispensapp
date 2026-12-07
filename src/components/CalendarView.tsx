@@ -4,6 +4,7 @@ import type { Hub, Product } from '../lib/types'
 import { categoryOf } from '../lib/categories'
 import { addDays, expiryLabel, formatDate, parseISO, toISO, todayISO, urgency } from '../lib/dates'
 import ProductSheet from './ProductSheet'
+import MonthStats from './MonthStats'
 
 const WEEKDAYS = ['L', 'M', 'M', 'G', 'V', 'S', 'D']
 
@@ -76,6 +77,9 @@ export default function CalendarView({ hub }: { hub: Hub }) {
         <h3>Prossimi 14 giorni</h3>
         {next.length === 0 ? <p className="muted">Nessuna scadenza in arrivo. Sei sicuro di aver segnato tutto? 🤨</p> : <List items={next} onOpen={setEditing} />}
       </div>
+
+      <h3 className="section-title">Com’è andato il mese</h3>
+      <MonthStats hub={hub} />
 
       {editing && <ProductSheet hub={hub} product={editing} onClose={() => setEditing(null)} />}
     </section>

@@ -605,3 +605,103 @@ select cron.schedule('indispensapp-scadenze', '2 * * * *', $cron$
     body := '{"action":"scadenze"}'::jsonb,
     timeout_milliseconds := 5000)
 $cron$);
+
+-- =====================================================================
+--  Consumo parziale, buttato, freezer e statistiche
+-- =====================================================================
+alter table public.products add column if not exists frozen_on date;
+alter table public.products add column if not exists freezer_tip text not null default '';
+
+create table if not exists public.product_events (
+  id          uuid primary key default gen_random_uuid(),
+  hub_id      uuid not null references public.hubs(id) on delete cascade,
+  product_id  uuid references public.products(id) on delete set null,
+  name        text not null,
+  category    text not null default 'altro',
+  kind        text not null check (kind in ('consumato', 'buttato', 'congelato', 'scongelato')),
+  amount      numeric not null default 0,
+  prev        jsonb,               -- stato precedente, per annullare
+  by_user     uuid references auth.users(id) on delete set null,
+  created_at  timestamptz not null default now()
+);
+create index if not exists product_events_hub on public.product_events(hub_id, created_at desc);
+alter table public.product_events enable row level security;
+drop policy if exists "eventi hub" on public.product_events;
+create policy "eventi hub" on public.product_events for select to authenticated using ((select is_hub_member(hub_id)));
+
+create or replace function public.use_product(p_product uuid, p_kind text, p_amount numeric default null)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare p products; amt numeric; left_qty numeric; ev uuid;
+begin
+  if p_kind not in ('consumato', 'buttato') then raise exception 'Tipo non valido'; end if;
+  select * into p from products where id = p_product for update;
+  if not found or not is_hub_member(p.hub_id) then raise exception 'Prodotto non trovato'; end if;
+  if p.status <> 'attivo' then raise exception 'Prodotto già chiuso'; end if;
+  amt := least(coalesce(p_amount, p.quantity), p.quantity);
+  if amt <= 0 then raise exception 'Quantità non valida'; end if;
+  left_qty := round(p.quantity - amt, 3);
+  insert into product_events (hub_id, product_id, name, category, kind, amount, prev, by_user)
+  values (p.hub_id, p.id, p.name, p.category, p_kind, amt, jsonb_build_object('quantity', p.quantity, 'status', p.status), auth.uid())
+  returning id into ev;
+  if left_qty <= 0.001 then
+    update products set quantity = 0, status = p_kind where id = p.id;
+  else
+    update products set quantity = left_qty, opened_on = coalesce(opened_on, current_date) where id = p.id;
+  end if;
+  return ev;
+end $$;
+
+create or replace function public.undo_event(p_event uuid)
+returns void language plpgsql security definer set search_path = public as $$
+declare e product_events;
+begin
+  select * into e from product_events where id = p_event;
+  if not found or not is_hub_member(e.hub_id) then raise exception 'Niente da annullare'; end if;
+  if e.product_id is not null and e.prev is not null then
+    update products set
+      quantity = coalesce((e.prev->>'quantity')::numeric, quantity),
+      status = coalesce(e.prev->>'status', status),
+      location = coalesce(e.prev->>'location', location),
+      expires_on = case when e.prev ? 'expires_on' then (e.prev->>'expires_on')::date else expires_on end,
+      expiry_source = case when e.prev ? 'expiry_source' then e.prev->>'expiry_source' else expiry_source end,
+      frozen_on = case when e.prev ? 'frozen_on' then (e.prev->>'frozen_on')::date else frozen_on end
+    where id = e.product_id;
+  end if;
+  delete from product_events where id = p_event;
+end $$;
+
+create or replace function public.freeze_product(p_product uuid, p_until date, p_tip text default '')
+returns uuid language plpgsql security definer set search_path = public as $$
+declare p products; ev uuid;
+begin
+  select * into p from products where id = p_product for update;
+  if not found or not is_hub_member(p.hub_id) then raise exception 'Prodotto non trovato'; end if;
+  insert into product_events (hub_id, product_id, name, category, kind, amount, prev, by_user)
+  values (p.hub_id, p.id, p.name, p.category, 'congelato', p.quantity,
+          jsonb_build_object('location', p.location, 'expires_on', p.expires_on, 'expiry_source', p.expiry_source, 'frozen_on', p.frozen_on), auth.uid())
+  returning id into ev;
+  update products set location = 'freezer', frozen_on = current_date, expires_on = p_until,
+         expiry_source = 'stimata', freezer_tip = left(coalesce(p_tip, ''), 200)
+   where id = p.id;
+  return ev;
+end $$;
+
+create or replace function public.thaw_product(p_product uuid, p_days int default 2)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare p products; ev uuid;
+begin
+  select * into p from products where id = p_product for update;
+  if not found or not is_hub_member(p.hub_id) then raise exception 'Prodotto non trovato'; end if;
+  insert into product_events (hub_id, product_id, name, category, kind, amount, prev, by_user)
+  values (p.hub_id, p.id, p.name, p.category, 'scongelato', p.quantity,
+          jsonb_build_object('location', p.location, 'expires_on', p.expires_on, 'expiry_source', p.expiry_source, 'frozen_on', p.frozen_on), auth.uid())
+  returning id into ev;
+  update products set location = 'frigo', frozen_on = null, expires_on = current_date + greatest(0, least(p_days, 7)), expiry_source = 'stimata'
+   where id = p.id;
+  return ev;
+end $$;
+
+grant execute on function public.use_product(uuid, text, numeric) to authenticated;
+grant execute on function public.undo_event(uuid) to authenticated;
+grant execute on function public.freeze_product(uuid, date, text) to authenticated;
+grant execute on function public.thaw_product(uuid, int) to authenticated;
