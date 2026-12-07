@@ -581,3 +581,27 @@ $cron$);
 
 -- chiave Gemini: accetta anche il formato nuovo "AQ.…" (già aggiornato sopra)
 alter table public.app_invites drop constraint if exists app_invites_used_by_fkey;
+
+-- =====================================================================
+--  Notifiche push (Edge Function "push")
+-- =====================================================================
+create table if not exists public.push_private (
+  key   text primary key,
+  value text not null
+);
+alter table public.push_private enable row level security;
+revoke all on public.push_private from anon, authenticated;
+
+alter table public.profiles add column if not exists notify_hour int not null default 9 check (notify_hour between 0 and 23);
+alter table public.profiles add column if not exists notify_expiry boolean not null default true;
+alter table public.profiles add column if not exists last_expiry_notice date;
+
+-- avviso scadenze: ogni ora (la funzione manda solo a chi ha scelto quell'ora, ora di Roma)
+select cron.unschedule('indispensapp-scadenze') where exists (select 1 from cron.job where jobname = 'indispensapp-scadenze');
+select cron.schedule('indispensapp-scadenze', '2 * * * *', $cron$
+  select net.http_post(
+    url := 'https://gagrsdcoeyqatfvbozed.supabase.co/functions/v1/push',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', public.cron_secret()),
+    body := '{"action":"scadenze"}'::jsonb,
+    timeout_milliseconds := 5000)
+$cron$);

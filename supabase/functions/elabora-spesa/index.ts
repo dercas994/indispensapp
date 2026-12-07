@@ -221,6 +221,17 @@ async function kick(sessionId: string) {
   } catch { /* il giro pianificato la riprende comunque */ }
 }
 
+/** Notifica a chi ha fatto la spesa (funzione "push"). */
+async function notify(userId: string, title: string, body: string) {
+  try {
+    await fetch(`${URL_}/functions/v1/push`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', 'x-cron-secret': await cronSecret() },
+      body: JSON.stringify({ action: 'send', user_ids: [userId], title, body, link: 'https://dercas994.github.io/indispensapp/#spesa', tag: 'spesa' }),
+      signal: AbortSignal.timeout(8000),
+    })
+  } catch (e) { console.log('notifica', (e as Error).message) }
+}
+
 const setSession = (id: string, patch: Record<string, unknown>) =>
   db.from('shopping_sessions').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
 
@@ -234,7 +245,10 @@ async function processSession(sessionId: string) {
     if (!photos?.length) return await finish(sessionId)
 
     const { data: key } = await db.rpc('read_gemini_key', { p_user: s.created_by })
-    if (!key) return void await setSession(sessionId, { status: 'errore', error: 'Manca la chiave Gemini: collegala in Altro e poi riprova.' })
+    if (!key) {
+      await setSession(sessionId, { status: 'errore', error: 'Manca la chiave Gemini: collegala in Altro e poi riprova.' })
+      return void await notify(s.created_by, '🔑 Manca la chiave Gemini', 'Collegala in Altro e premi Riprova sulla spesa.')
+    }
 
     const images: string[] = []
     const used: typeof photos = []
@@ -249,8 +263,15 @@ async function processSession(sessionId: string) {
 
     if (images.length) {
       let res = await askGemini(key as string, s.created_by, images, s.kind, 'leggero')
-      if (res.kind === 'badkey') return void await setSession(sessionId, { status: 'errore', error: res.message })
-      if (res.kind === 'paused') return void await setSession(sessionId, { status: 'in_pausa', resume_at: res.resumeAt.toISOString(), error: res.message })
+      if (res.kind === 'badkey') {
+        await setSession(sessionId, { status: 'errore', error: res.message })
+        return void await notify(s.created_by, '🔑 La chiave Gemini non funziona', 'Controllala o sostituiscila in Altro, poi premi Riprova.')
+      }
+      if (res.kind === 'paused') {
+        await setSession(sessionId, { status: 'in_pausa', resume_at: res.resumeAt.toISOString(), error: res.message })
+        if (!String(s.error ?? '').startsWith('Gemini ha mangiato')) await notify(s.created_by, '😵 Gemini ha fatto indigestione', 'Ho finito la quota gratuita di oggi: finisco di leggere la spesa appena si libera.')
+        return
+      }
 
       // casi difficili: un secondo parere dal modello "pro", se ha ancora quota
       if (res.items.some(i => i.confidence === 'bassa')) {
@@ -307,6 +328,7 @@ async function processSession(sessionId: string) {
 
 /** Fine: unisce i doppioni tra un gruppo di foto e l'altro e passa alla revisione. */
 async function finish(sessionId: string) {
+  const { data: sess } = await db.from('shopping_sessions').select('created_by').eq('id', sessionId).maybeSingle()
   const { data: items } = await db.from('session_items').select('*').eq('session_id', sessionId).order('created_at')
   const norm = (x: string) => (x ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
   const seen = new Map<string, Record<string, any>>()
@@ -327,6 +349,10 @@ async function finish(sessionId: string) {
   if (drop.length) await db.from('session_items').delete().in('id', drop)
   const n = (items?.length ?? 0) - drop.length
   await setSession(sessionId, { status: 'da_rivedere', resume_at: null, error: n ? null : 'Non ho trovato prodotti nelle foto 🤷 Riprova con foto più vicine e ben illuminate.' })
+  if (sess?.created_by) {
+    await notify(sess.created_by, n ? '🎉 La spesa è pronta!' : '🤷 Spesa letta, ma…',
+      n ? `Ho trovato ${n} ${n === 1 ? 'prodotto' : 'prodotti'}. Dai un’occhiata e mettili via.` : 'Non ho trovato prodotti nelle foto. Riprova con foto più vicine.')
+  }
 }
 
 /* ------------------------------------------------------------------ */

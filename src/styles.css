@@ -369,3 +369,8 @@ input::placeholder { color: #A6A5BF; }
   .content { padding-top: .8rem; }
   .hero-talk { padding-top: .8rem; }
 }
+
+/* interruttore semplice */
+.toggle { display: flex !important; flex-direction: row !important; align-items: center; gap: .6rem; margin-bottom: .7rem; color: var(--ink) !important; font-size: .95rem !important; cursor: pointer; }
+.toggle input { width: 1.3rem; height: 1.3rem; accent-color: var(--mint); flex-shrink: 0; }
+.card label + label, .card > label { margin-bottom: .7rem; }

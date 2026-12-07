@@ -7,6 +7,7 @@ import Review from './Review'
 import { toast } from './Toast'
 import Mascot from './Mascot'
 import { IconCamera } from './Icons'
+import { pushState } from '../lib/push'
 
 export interface ShopSession {
   id: string; hub_id: string; created_by: string; kind: 'singoli' | 'cumulativa'
@@ -135,7 +136,10 @@ function SessionCard({ s, me, onCamera, onReview, onChanged }:
     if (queueState(s.id).pending > 0) { toast('Aspetto che finiscano di caricarsi le foto… ☁️'); await waitFor(s.id) }
     const error = await callFn({ action: 'invia', session_id: s.id })
     setSending(false)
-    if (error) toast(niceError(error)); else { toast('Spesa inviata! Vai pure a fare altro, ti avviso io 😎'); onChanged() }
+    if (error) { toast(niceError(error)); return }
+    const ps = await pushState()
+    toast(ps === 'on' ? 'Spesa inviata! Vai pure a fare altro, ti avviso io 😎' : 'Spesa inviata! Attiva le notifiche in Altro per sapere quando è pronta.')
+    onChanged()
   }
   async function cancel() {
     if (!confirm('Annullare questa spesa? Le foto verranno cancellate.')) return

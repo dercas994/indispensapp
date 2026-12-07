@@ -4,6 +4,7 @@ import { supabase, niceError } from '../lib/supabase'
 import type { Hub, Invite, Member, Profile } from '../lib/types'
 import HubSetup from './HubSetup'
 import GeminiKey from './GeminiKey'
+import PushSettings from './PushSettings'
 import { toast } from './Toast'
 
 const SITE = 'https://dercas994.github.io/indispensapp/'
@@ -118,6 +119,7 @@ export default function Settings({ session, profile, hub, hubs, onSwitchHub, onC
         {newHub && <HubSetup compact onDone={() => { setNewHub(false); onChanged() }} />}
       </div>
 
+      <PushSettings userId={me} />
       <GeminiKey />
 
       <div className="card">
