@@ -374,3 +374,14 @@ input::placeholder { color: #A6A5BF; }
 .toggle { display: flex !important; flex-direction: row !important; align-items: center; gap: .6rem; margin-bottom: .7rem; color: var(--ink) !important; font-size: .95rem !important; cursor: pointer; }
 .toggle input { width: 1.3rem; height: 1.3rem; accent-color: var(--mint); flex-shrink: 0; }
 .card label + label, .card > label { margin-bottom: .7rem; }
+
+/* invito a installare l'app */
+.install { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--lift); padding: .9rem 1rem; margin-bottom: 1rem; position: relative; overflow: hidden; }
+.install::after { content: ""; position: absolute; right: -30px; top: -30px; width: 110px; height: 110px; border-radius: 50%; background: var(--sky-soft); z-index: 0; }
+.install > * { position: relative; z-index: 1; }
+.install-top { display: flex; gap: .6rem; align-items: center; margin-bottom: .5rem; }
+.install-top b { font-family: var(--display); font-weight: 600; font-size: 1.05rem; }
+.install-top p { margin: .1rem 0 0; font-size: .88rem; color: var(--ink-soft); font-weight: 600; }
+.card .install { box-shadow: none; padding: 0; margin: 0; }
+.card .install::after { display: none; }
+.share-ico { vertical-align: -3px; color: var(--berry); }

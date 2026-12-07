@@ -5,17 +5,13 @@ import type { Hub, Invite, Member, Profile } from '../lib/types'
 import HubSetup from './HubSetup'
 import GeminiKey from './GeminiKey'
 import PushSettings from './PushSettings'
+import InstallBanner from './InstallBanner'
+import { isStandalone } from '../lib/install'
 import { toast } from './Toast'
 
 const SITE = 'https://dercas994.github.io/indispensapp/'
 
-/** Il browser offre l'installazione (Android/Chrome/Edge): la teniamo da parte per il bottone. */
-interface InstallPrompt extends Event { prompt: () => Promise<void> }
-let deferredPrompt: InstallPrompt | null = null
-addEventListener('beforeinstallprompt', e => {
-  e.preventDefault(); deferredPrompt = e as InstallPrompt
-  dispatchEvent(new Event('installprompt-ready'))
-})
+
 
 async function share(text: string) {
   try {
@@ -140,35 +136,8 @@ export default function Settings({ session, profile, hub, hubs, onSwitchHub, onC
 }
 
 function InstallCard() {
-  const [prompt, setPrompt] = useState<InstallPrompt | null>(deferredPrompt)
-  useEffect(() => {
-    const on = () => setPrompt(deferredPrompt)
-    addEventListener('installprompt-ready', on)
-    return () => removeEventListener('installprompt-ready', on)
-  }, [])
-  const standalone = matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
-  if (standalone) return null
-  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-  async function install() {
-    if (!prompt) return
-    await prompt.prompt()
-    deferredPrompt = null; setPrompt(null)
-  }
-  return (
-    <div className="card">
-      <h3>Installa l’app</h3>
-      {ios ? (
-        <p>Su iPhone apri questa pagina con <b>Safari</b>, tocca <b>Condividi</b> e poi <b>Aggiungi alla schermata Home</b>. Così si apre a tutto schermo e riceverai anche le notifiche.</p>
-      ) : prompt ? (
-        <>
-          <p>Mettila sulla schermata Home: si apre a tutto schermo come un’app vera.</p>
-          <button className="btn primary" onClick={install}>Installa Indispensapp</button>
-        </>
-      ) : (
-        <p>Dal menu del browser (i tre puntini in Chrome) scegli <b>Installa app</b> oppure <b>Aggiungi a schermata Home</b>.</p>
-      )}
-    </div>
-  )
+  if (isStandalone()) return null
+  return <div className="card"><h3>Installa l’app</h3><InstallBanner always /></div>
 }
 
 function Invites() {

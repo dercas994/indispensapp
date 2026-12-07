@@ -10,6 +10,7 @@ import { useThumbs } from '../lib/thumbs'
 import Mascot, { type Mood } from './Mascot'
 import { IconAll, IconCheck, IconFridge, IconMinus, IconPlus, IconSearch, IconShelf, IconSnow, IconTrash } from './Icons'
 import { toast } from './Toast'
+import InstallBanner from './InstallBanner'
 
 type Filter = 'tutto' | Location
 
@@ -80,6 +81,8 @@ export default function Pantry({ hub }: { hub: Hub }) {
         <Mascot mood={mood} size={96} className={mood === 'panico' ? 'shake' : 'bob'} />
         <div className="bubble">{items === null ? 'Apro gli sportelli…' : line}</div>
       </div>
+
+      <InstallBanner />
 
       <div className="places">
         {PLACES.map(p => (
