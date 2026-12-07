@@ -6,6 +6,7 @@ import { categoryOf } from '../lib/categories'
 import { expiryLabel, urgency } from '../lib/dates'
 import { consumed, emptyPantry, thrown, urgentBanner } from '../lib/jokes'
 import ProductSheet from './ProductSheet'
+import { useThumbs } from '../lib/thumbs'
 import { toast } from './Toast'
 
 type Filter = 'tutto' | Location
@@ -15,6 +16,7 @@ export default function Pantry({ hub }: { hub: Hub }) {
   const [filter, setFilter] = useState<Filter>('tutto')
   const [query, setQuery] = useState('')
   const [editing, setEditing] = useState<Product | 'nuovo' | null>(null)
+  const thumb = useThumbs((items ?? []).map(p => p.thumb_path))
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { tutto: 0, frigo: 0, dispensa: 0, freezer: 0 }
@@ -78,7 +80,7 @@ export default function Pantry({ hub }: { hub: Hub }) {
           return (
             <li key={p.id} className={'product u-' + u}>
               <button className="product-main" onClick={() => setEditing(p)}>
-                <span className="product-emoji">{cat.emoji}</span>
+                {thumb(p.thumb_path) ? <img className="thumb" src={thumb(p.thumb_path)} alt="" /> : <span className="product-emoji">{cat.emoji}</span>}
                 <span className="product-text">
                   <b>{p.name}</b>
                   <small>{[p.brand, p.size, LOCATIONS.find(l => l.id === p.location)?.emoji].filter(Boolean).join(' · ')}</small>

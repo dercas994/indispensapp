@@ -32,7 +32,7 @@ create table if not exists public.app_invites (
   note        text not null default '' check (char_length(note) <= 80),
   created_by  uuid references auth.users(id) on delete set null,
   created_at  timestamptz not null default now(),
-  used_by     uuid references auth.users(id) on delete set null,
+  used_by     uuid,  -- niente FK: viene scritto prima che l'utente esista
   used_email  text,
   used_at     timestamptz
 );
@@ -527,3 +527,57 @@ on conflict (model) do nothing;
 revoke execute on function public.handle_new_user() from authenticated, anon, public;
 revoke execute on function public.require_app_invite() from authenticated, anon, public;
 revoke execute on function public.random_code(int) from authenticated, anon, public;
+
+-- =====================================================================
+--  Scansione della spesa (Edge Function "elabora-spesa")
+-- =====================================================================
+create extension if not exists pg_net;
+create extension if not exists pg_cron;
+
+do $$ begin
+  if not exists (select 1 from vault.secrets where name = 'indispensapp_cron') then
+    perform vault.create_secret(encode(extensions.gen_random_bytes(24), 'hex'), 'indispensapp_cron', 'Segreto per le chiamate pianificate di Indispensapp');
+  end if;
+end $$;
+
+create or replace function public.cron_secret()
+returns text language sql stable security definer set search_path = public, vault as $$
+  select decrypted_secret from vault.decrypted_secrets where name = 'indispensapp_cron'
+$$;
+revoke all on function public.cron_secret() from public, anon, authenticated;
+grant execute on function public.cron_secret() to service_role;
+
+create or replace function public.claim_session(p_session uuid)
+returns setof public.shopping_sessions language sql security definer set search_path = public as $$
+  update shopping_sessions set status = 'elaborazione', updated_at = now()
+   where id = p_session and (
+         status = 'in_coda'
+      or (status = 'in_pausa' and coalesce(resume_at, now()) <= now())
+      or (status = 'elaborazione' and updated_at < now() - interval '4 minutes'))
+  returning *
+$$;
+revoke all on function public.claim_session(uuid) from public, anon, authenticated;
+grant execute on function public.claim_session(uuid) to service_role;
+
+alter table public.session_photos add column if not exists thumb_path text;
+alter table public.shopping_sessions add column if not exists error text;
+alter table public.shopping_sessions add column if not exists model_used text;
+
+do $$ begin
+  if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and tablename = 'session_photos') then
+    alter publication supabase_realtime add table public.session_photos;
+  end if;
+end $$;
+
+-- ogni 10 minuti: riprende sessioni in pausa o bloccate e fa pulizia
+select cron.unschedule('indispensapp-spesa') where exists (select 1 from cron.job where jobname = 'indispensapp-spesa');
+select cron.schedule('indispensapp-spesa', '*/10 * * * *', $cron$
+  select net.http_post(
+    url := 'https://gagrsdcoeyqatfvbozed.supabase.co/functions/v1/elabora-spesa',
+    headers := jsonb_build_object('Content-Type', 'application/json', 'x-cron-secret', public.cron_secret()),
+    body := '{"action":"cron"}'::jsonb,
+    timeout_milliseconds := 5000)
+$cron$);
+
+-- chiave Gemini: accetta anche il formato nuovo "AQ.…" (già aggiornato sopra)
+alter table public.app_invites drop constraint if exists app_invites_used_by_fkey;

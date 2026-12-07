@@ -24,6 +24,11 @@ jobs:
       - run: npm install || (sleep 30 && npm install)
       - run: npm run build
       - run: npx cap add android
+      - name: Permesso fotocamera (per scattare le foto della spesa)
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          sed -i 's#<uses-permission android:name="android.permission.INTERNET" />#<uses-permission android:name="android.permission.INTERNET" />\n    <uses-permission android:name="android.permission.CAMERA" />\n    <uses-feature android:name="android.hardware.camera" android:required="false" />#' $M
+          grep -n "permission\|feature" $M
       - name: Icone dell'app
         run: npx @capacitor/assets generate --android --iconBackgroundColor '#FFF3DC' --splashBackgroundColor '#FFF3DC'
       - name: Numero di versione
