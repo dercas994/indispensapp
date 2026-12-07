@@ -6,6 +6,7 @@ import { expiryLabel, urgency } from '../lib/dates'
 import { useThumbs } from '../lib/thumbs'
 import type { ShopSession } from './Shopping'
 import { toast } from './Toast'
+import Mascot from './Mascot'
 
 interface Item {
   id: string; name: string; brand: string; size: string; category: string; quantity: number; location: Location
@@ -13,7 +14,7 @@ interface Item {
   ai_note: string; thumb_path: string | null; discarded: boolean
 }
 
-const CONF = { alta: '✅ letto bene', media: '🤔 da controllare', bassa: '❓ incerto' }
+const CONF = { alta: 'letto bene', media: 'da controllare', bassa: 'incerto, controlla' }
 
 /** Revisione della spesa letta dal cloud: correggi con un tap e metti via tutto. */
 export default function Review({ session, hub, onClose }: { session: ShopSession; hub: Hub; onClose: () => void }) {
@@ -57,7 +58,7 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
 
       {session.status === 'in_pausa' && <p className="banner warn">Alcune foto devono ancora essere lette: se metti via adesso, quelle restanti verranno scartate.</p>}
       {items === null && <p className="muted center">Carico la lista…</p>}
-      {items?.length === 0 && <div className="empty"><div className="big">🤷</div><p>{session.error ?? 'Non ho trovato prodotti.'}</p></div>}
+      {items?.length === 0 && <div className="empty"><Mascot mood="sbadato" size={100} /><p>{session.error ?? 'Non ho trovato prodotti.'}</p></div>}
 
       <ul className="review-list">
         {(items ?? []).map(i => {
@@ -69,8 +70,8 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
                 {thumb(i.thumb_path) ? <img className="thumb" src={thumb(i.thumb_path)} alt="" /> : <span className="thumb emoji">{cat.emoji}</span>}
                 <span className="product-text">
                   <b>{i.name || 'Prodotto misterioso'}</b>
-                  <small>{[i.brand, i.size, LOCATIONS.find(l => l.id === i.location)?.emoji, `×${Number(i.quantity)}`].filter(Boolean).join(' · ')}</small>
-                  <small className="conf">{CONF[i.confidence]}{i.ai_note ? ` — ${i.ai_note}` : ''}</small>
+                  <small>{[i.brand, i.size].filter(Boolean).join(', ') || categoryOf(i.category).label} — {LOCATIONS.find(l => l.id === i.location)?.label.toLowerCase()}, ×{Number(i.quantity)}</small>
+                  <small className="conf"><i />{CONF[i.confidence]}{i.ai_note ? `: ${i.ai_note}` : ''}</small>
                 </span>
                 <span className="product-exp">
                   <span className="badge">{expiryLabel(i.expires_on)}</span>
@@ -117,7 +118,7 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
 
       {kept.length > 0 && (
         <div className="review-bar">
-          <button className="btn primary big-btn" disabled={busy} onClick={confirmAll}>{busy ? 'Metto via…' : `🫙 Metti via tutto (${kept.length})`}</button>
+          <button className="btn primary big-btn" disabled={busy} onClick={confirmAll}>{busy ? 'Metto via…' : `Metti via tutto (${kept.length})`}</button>
         </div>
       )}
       <p className="fineprint center">Le foto sono già state cancellate: restano solo le miniature dei prodotti che tieni.</p>

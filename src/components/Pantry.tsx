@@ -1,15 +1,33 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { supabase, niceError } from '../lib/supabase'
 import { useProducts } from '../lib/useProducts'
-import { LOCATIONS, type Hub, type Location, type Product } from '../lib/types'
+import type { Hub, Location, Product } from '../lib/types'
 import { categoryOf } from '../lib/categories'
-import { expiryLabel, urgency } from '../lib/dates'
+import { daysUntil, urgency } from '../lib/dates'
 import { consumed, emptyPantry, thrown, urgentBanner } from '../lib/jokes'
 import ProductSheet from './ProductSheet'
 import { useThumbs } from '../lib/thumbs'
+import Mascot, { type Mood } from './Mascot'
+import { IconAll, IconCheck, IconFridge, IconMinus, IconPlus, IconSearch, IconShelf, IconSnow, IconTrash } from './Icons'
 import { toast } from './Toast'
 
 type Filter = 'tutto' | Location
+
+const PLACES: { id: Filter; label: string; icon: ReactNode }[] = [
+  { id: 'tutto', label: 'Tutto', icon: <IconAll /> },
+  { id: 'frigo', label: 'Frigo', icon: <IconFridge /> },
+  { id: 'dispensa', label: 'Dispensa', icon: <IconShelf /> },
+  { id: 'freezer', label: 'Freezer', icon: <IconSnow /> },
+]
+
+/** La "linguetta" con i giorni che mancano: il numero grande è la cosa da vedere subito. */
+function Stub({ date, estimated }: { date: string | null; estimated: boolean }) {
+  if (!date) return <span className="stub none"><b>—</b><small>senza data</small></span>
+  const d = daysUntil(date)
+  const [big, small] = d < 0 ? ['!', d === -1 ? 'scaduto ieri' : `scaduto da ${-d} gg`]
+    : d === 0 ? ['oggi', 'scade'] : d === 1 ? ['1', 'giorno'] : d <= 99 ? [String(d), 'giorni'] : ['99+', 'giorni']
+  return <span className="stub"><b>{big}</b><small>{small}{estimated ? ' ≈' : ''}</small></span>
+}
 
 export default function Pantry({ hub }: { hub: Hub }) {
   const { items, error } = useProducts(hub.id)
@@ -34,6 +52,12 @@ export default function Pantry({ hub }: { hub: Hub }) {
     return { expired, soon }
   }, [items])
 
+  // la frase cambia solo quando cambia la situazione, non a ogni aggiornamento
+  const mood: Mood = !items?.length ? 'sbadato' : urgent.expired ? 'panico' : urgent.soon ? 'preoccupato' : 'felice'
+  const line = useMemo(() => (!items?.length ? emptyPantry() : urgentBanner(urgent.expired, urgent.soon)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mood, urgent.expired, urgent.soon, !items?.length])
+
   const shown = (items ?? []).filter(p =>
     (filter === 'tutto' || p.location === filter) &&
     (!query || (p.name + ' ' + p.brand).toLowerCase().includes(query.toLowerCase())))
@@ -52,56 +76,64 @@ export default function Pantry({ hub }: { hub: Hub }) {
 
   return (
     <section>
-      {items && items.length > 0 && (
-        <div className={'banner ' + (urgent.expired ? 'bad' : urgent.soon ? 'warn' : 'ok')}>
-          {urgentBanner(urgent.expired, urgent.soon)}
-        </div>
-      )}
+      <div className={'hero-talk mood-' + mood}>
+        <Mascot mood={mood} size={96} className={mood === 'panico' ? 'shake' : 'bob'} />
+        <div className="bubble">{items === null ? 'Apro gli sportelli…' : line}</div>
+      </div>
 
-      <div className="chips">
-        <button className={filter === 'tutto' ? 'on' : ''} onClick={() => setFilter('tutto')}>Tutto <small>{counts.tutto}</small></button>
-        {LOCATIONS.map(l => (
-          <button key={l.id} className={filter === l.id ? 'on' : ''} onClick={() => setFilter(l.id)}>{l.emoji} {l.label} <small>{counts[l.id]}</small></button>
+      <div className="places">
+        {PLACES.map(p => (
+          <button key={p.id} className={`place place-${p.id}${filter === p.id ? ' on' : ''}`} onClick={() => setFilter(p.id)}>
+            {p.icon}
+            <b>{counts[p.id]}</b>
+            <span>{p.label}</span>
+          </button>
         ))}
       </div>
-      {(items?.length ?? 0) > 6 && <input className="search" type="search" placeholder="Cerca… (tipo «dov’è finito il pesto?»)" value={query} onChange={e => setQuery(e.target.value)} />}
+
+      {(items?.length ?? 0) > 6 && (
+        <label className="search">
+          <IconSearch size={20} />
+          <input type="search" placeholder="Dov’è finito il pesto?" value={query} onChange={e => setQuery(e.target.value)} />
+        </label>
+      )}
 
       {error && <p className="error">{error}</p>}
-      {items === null && <p className="muted center">Apro gli sportelli…</p>}
       {items && items.length === 0 && (
-        <div className="empty"><div className="big">🫙</div><p>{emptyPantry()}</p>
-          <button className="btn primary" onClick={() => setEditing('nuovo')}>Aggiungi il primo prodotto</button></div>
+        <div className="empty">
+          <button className="btn primary" onClick={() => setEditing('nuovo')}><IconPlus size={20} /> Aggiungi il primo prodotto</button>
+          <p className="muted">Oppure vai su <b>Spesa</b> e fotografa tutto in un colpo.</p>
+        </div>
       )}
+      {items && items.length > 0 && shown.length === 0 && <p className="muted center">Qui non c’è niente. Proprio niente.</p>}
 
       <ul className="products">
         {shown.map(p => {
           const u = urgency(p.expires_on)
           const cat = categoryOf(p.category)
+          const src = thumb(p.thumb_path)
           return (
-            <li key={p.id} className={'product u-' + u}>
+            <li key={p.id} className={`product u-${u} loc-${p.location}`}>
               <button className="product-main" onClick={() => setEditing(p)}>
-                {thumb(p.thumb_path) ? <img className="thumb" src={thumb(p.thumb_path)} alt="" /> : <span className="product-emoji">{cat.emoji}</span>}
+                {src ? <img className="thumb" src={src} alt="" /> : <span className="thumb emoji">{cat.emoji}</span>}
                 <span className="product-text">
                   <b>{p.name}</b>
-                  <small>{[p.brand, p.size, LOCATIONS.find(l => l.id === p.location)?.emoji].filter(Boolean).join(' · ')}</small>
+                  <small>{[p.brand, p.size].filter(Boolean).join(', ') || cat.label}</small>
+                  <span className="qty-pill">×{Number(p.quantity)}</span>
                 </span>
-                <span className="product-exp">
-                  <span className="badge">{expiryLabel(p.expires_on)}</span>
-                  {p.expiry_source === 'stimata' && <small title="Data stimata">≈ stimata</small>}
-                </span>
+                <Stub date={p.expires_on} estimated={p.expiry_source === 'stimata'} />
               </button>
               <div className="product-actions">
-                <span className="qty">×{Number(p.quantity)}</span>
-                <button title="Ne ho usato uno" onClick={() => minusOne(p)}>−1</button>
-                <button title="Finito" onClick={() => close(p, 'consumato')}>😋</button>
-                <button title="Buttato" onClick={() => close(p, 'buttato')}>🗑️</button>
+                <button className="round" title="Ne ho usato uno" aria-label="Ne ho usato uno" onClick={() => minusOne(p)}><IconMinus size={18} /></button>
+                <button className="round ok" title="Finito" aria-label="Finito" onClick={() => close(p, 'consumato')}><IconCheck size={18} /></button>
+                <button className="round bad" title="Buttato" aria-label="Buttato" onClick={() => close(p, 'buttato')}><IconTrash size={18} /></button>
               </div>
             </li>
           )
         })}
       </ul>
 
-      <button className="fab" onClick={() => setEditing('nuovo')} aria-label="Aggiungi prodotto">＋</button>
+      <button className="fab" onClick={() => setEditing('nuovo')} aria-label="Aggiungi prodotto"><IconPlus size={28} /></button>
       {editing && <ProductSheet hub={hub} product={editing === 'nuovo' ? null : editing}
         defaultLocation={filter === 'tutto' ? undefined : filter} onClose={() => setEditing(null)} />}
     </section>

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { supabase, niceError } from '../lib/supabase'
-import Logo from './Logo'
+import Mascot from './Mascot'
 
 type Mode = 'accedi' | 'registrati' | 'recupero'
 
@@ -44,9 +44,12 @@ export default function Auth() {
 
   return (
     <div className="auth">
-      <Logo size={110} wobble />
-      <h1>Indispensapp</h1>
-      <p className="tagline">La dispensa per sbadati distrattoni.<br />Tu fai la spesa, al resto ci pensa il barattolo.</p>
+      <div className="hello">
+        <Mascot mood="saluta" size={128} className="bob" />
+        <div className="bubble">Ciao! Io mi ricordo le scadenze, tu ti godi la spesa.</div>
+      </div>
+      <h1 className="brand">Indispensapp</h1>
+      <p className="tagline">La dispensa per sbadati distrattoni.</p>
 
       <form className="card form" onSubmit={submit}>
         {mode !== 'recupero' && (
@@ -95,7 +98,7 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
   }
   return (
     <div className="auth">
-      <Logo size={90} />
+      <Mascot mood="felice" size={110} />
       <form className="card form" onSubmit={submit}>
         <h3>Scegli una nuova password</h3>
         <p className="muted">Stavolta magari segnala da qualche parte 😉</p>

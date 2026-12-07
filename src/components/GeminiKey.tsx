@@ -33,7 +33,7 @@ export default function GeminiKey() {
 
   return (
     <div className="card">
-      <h3>🤖 La tua chiave Gemini</h3>
+      <h3>La tua chiave Gemini</h3>
       {hint === undefined && <p className="muted">Controllo…</p>}
       {hint && (
         <>

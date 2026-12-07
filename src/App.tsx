@@ -10,13 +10,16 @@ import Shopping from './components/Shopping'
 import Settings from './components/Settings'
 import Logo from './components/Logo'
 import { Toaster } from './components/Toast'
+import Mascot from './components/Mascot'
+import { IconCalendar, IconCamera, IconJar, IconSliders } from './components/Icons'
+import type { ReactNode } from 'react'
 
 type Tab = 'dispensa' | 'calendario' | 'spesa' | 'altro'
-const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: 'dispensa', label: 'Dispensa', icon: '🫙' },
-  { id: 'calendario', label: 'Scadenze', icon: '📅' },
-  { id: 'spesa', label: 'Spesa', icon: '📸' },
-  { id: 'altro', label: 'Altro', icon: '⚙️' },
+const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
+  { id: 'dispensa', label: 'Dispensa', icon: <IconJar /> },
+  { id: 'calendario', label: 'Scadenze', icon: <IconCalendar /> },
+  { id: 'spesa', label: 'Spesa', icon: <IconCamera /> },
+  { id: 'altro', label: 'Altro', icon: <IconSliders /> },
 ]
 
 export default function App() {
@@ -70,11 +73,12 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <Logo size={34} />
+        <Logo size={36} />
         <div className="topbar-title">
           <b>Indispensapp</b>
           <span>{hub.emoji} {hub.name}</span>
         </div>
+        <button className="avatar" onClick={() => go('altro')} aria-label="Il tuo profilo">{(profile.display_name || '?').slice(0, 1).toUpperCase()}</button>
       </header>
       <main className="content">
         {tab === 'dispensa' && <Pantry hub={hub} />}
@@ -96,5 +100,5 @@ export default function App() {
 }
 
 function Splash() {
-  return <div className="splash"><Logo size={96} wobble /><p>Sto cercando le chiavi della dispensa…</p></div>
+  return <div className="splash"><Mascot mood="sbadato" size={130} className="bob" /><p>Sto cercando le chiavi della dispensa…</p></div>
 }

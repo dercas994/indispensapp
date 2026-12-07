@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { supabase, niceError } from '../lib/supabase'
-import Logo from './Logo'
+import Mascot from './Mascot'
 
 export const HUB_EMOJI = ['🏠', '🏡', '🏰', '🛖', '🏢', '⛺', '🚐', '🍝']
 
@@ -27,13 +27,13 @@ export default function HubSetup({ onDone, compact = false }: { onDone: () => vo
   return (
     <div className={compact ? '' : 'auth'}>
       {!compact && <>
-        <Logo size={90} wobble />
-        <h2>Benvenuto, sbadato!</h2>
+        <Mascot mood="festa" size={120} className="bob" />
+        <h2 className="brand">Benvenuto, sbadato!</h2>
         <p className="tagline">Prima di tutto ti serve un <b>hub</b>: la dispensa di casa, da condividere con chi vive con te.</p>
       </>}
 
       <form className="card form" onSubmit={create}>
-        <h3>🏗️ Crea un nuovo hub</h3>
+        <h3>Crea un hub</h3>
         <label>Nome<input value={name} onChange={e => setName(e.target.value)} maxLength={40} required /></label>
         <div className="emoji-row">
           {HUB_EMOJI.map(x => <button type="button" key={x} className={x === emoji ? 'on' : ''} onClick={() => setEmoji(x)}>{x}</button>)}
@@ -42,7 +42,7 @@ export default function HubSetup({ onDone, compact = false }: { onDone: () => vo
       </form>
 
       <form className="card form" onSubmit={join}>
-        <h3>🔑 Entra in un hub esistente</h3>
+        <h3>Entra in un hub esistente</h3>
         <p className="muted">Chiedi il codice a chi l’ha creato: lo trova in “Altro”.</p>
         <label>Codice hub<input value={code} onChange={e => setCode(e.target.value)} placeholder="K7PX2M" autoCapitalize="characters" required /></label>
         <button className="btn" disabled={busy}>Entra</button>

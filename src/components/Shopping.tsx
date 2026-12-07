@@ -5,6 +5,8 @@ import { queueState, subscribe, waitFor } from '../lib/uploader'
 import Camera from './Camera'
 import Review from './Review'
 import { toast } from './Toast'
+import Mascot from './Mascot'
+import { IconCamera } from './Icons'
 
 export interface ShopSession {
   id: string; hub_id: string; created_by: string; kind: 'singoli' | 'cumulativa'
@@ -79,7 +81,7 @@ export default function Shopping({ hub, onGoSettings }: { hub: Hub; onGoSettings
 
       {hint === null && (
         <div className="card">
-          <h3>🤖 Prima collega Gemini</h3>
+          <h3>Prima collega Gemini</h3>
           <p>Per leggere le foto serve la <b>tua</b> chiave Gemini (gratuita). Si collega una volta sola e vale su tutti i tuoi dispositivi.</p>
           <button className="btn primary" onClick={onGoSettings}>Collega la chiave</button>
         </div>
@@ -87,15 +89,15 @@ export default function Shopping({ hub, onGoSettings }: { hub: Hub; onGoSettings
 
       {mine.length === 0 && (
         <div className="card hero">
-          <div className="big">📸🛒</div>
-          <h2>Nuova spesa</h2>
+          <Mascot mood="saluta" size={110} className="bob" />
+          <h2 className="brand">Nuova spesa</h2>
           <p>Scatti a raffica, premi <b>Invia spesa</b> e vai a fare altro: il barattolo legge le etichette nel cloud e tu controlli solo la lista.</p>
           <div className="choice">
             <button className="btn primary" disabled={busy || !hint} onClick={() => start('singoli')}>
-              📦 Prodotto per prodotto<small>fronte + data, la più precisa</small>
+              Prodotto per prodotto<small>fronte + data, la più precisa</small>
             </button>
             <button className="btn" disabled={busy || !hint} onClick={() => start('cumulativa')}>
-              🧺 Foto cumulativa<small>tutta la spesa in 1-2 foto, date stimate</small>
+              Foto cumulativa<small>tutta la spesa in 1-2 foto, date stimate</small>
             </button>
           </div>
         </div>
@@ -142,7 +144,7 @@ function SessionCard({ s, me, onCamera, onReview, onChanged }:
   }
 
   const when = new Date(s.created_at).toLocaleString('it-IT', { weekday: 'short', hour: '2-digit', minute: '2-digit' })
-  const title = s.kind === 'cumulativa' ? '🧺 Spesa (foto cumulativa)' : '📦 Spesa'
+  const title = s.kind === 'cumulativa' ? 'Spesa con foto cumulativa' : 'Spesa prodotto per prodotto'
 
   return (
     <div className={'card session st-' + s.status}>
@@ -153,7 +155,7 @@ function SessionCard({ s, me, onCamera, onReview, onChanged }:
           <p>{counts?.total ?? 0} foto caricate{q.pending ? ` · ${q.pending} in caricamento ☁️` : ''}{q.failed ? ` · ⚠️ ${q.failed} non riuscite` : ''}.</p>
           {mine ? (
             <div className="row-actions">
-              <button className="btn" onClick={onCamera}>📸 Scatta ancora</button>
+              <button className="btn" onClick={onCamera}><IconCamera size={20} /> Scatta ancora</button>
               <button className="btn primary" disabled={sending || ((counts?.total ?? 0) === 0 && q.pending === 0)} onClick={send}>{sending ? 'Invio…' : '✈️ Invia spesa'}</button>
               <button className="btn small ghost danger" onClick={cancel}>Annulla</button>
             </div>
@@ -164,7 +166,7 @@ function SessionCard({ s, me, onCamera, onReview, onChanged }:
 
       {(s.status === 'in_coda' || s.status === 'elaborazione') && (
         <>
-          <p>{joke}</p>
+          <div className="working"><Mascot mood="felice" size={64} className="bob" /><p>{joke}</p></div>
           <div className="progress"><i style={{ width: `${counts && counts.total ? Math.round(100 * counts.done / counts.total) : 5}%` }} /></div>
           <p className="muted">{counts ? `Lette ${counts.done} foto su ${counts.total}` : 'Avvio…'}. Puoi chiudere l’app: continuo nel cloud.</p>
         </>
@@ -172,7 +174,7 @@ function SessionCard({ s, me, onCamera, onReview, onChanged }:
 
       {s.status === 'in_pausa' && (
         <>
-          <p>{s.error ?? 'In pausa.'}</p>
+          <div className="working"><Mascot mood="sonno" size={64} /><p>{s.error ?? 'In pausa.'}</p></div>
           {s.resume_at && <p className="muted">Riprendo da solo verso le {new Date(s.resume_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}.</p>}
           <div className="row-actions">
             {(counts?.items ?? 0) > 0 && <button className="btn primary" onClick={onReview}>Rivedi i {counts!.items} già letti</button>}
@@ -193,7 +195,7 @@ function SessionCard({ s, me, onCamera, onReview, onChanged }:
 
       {s.status === 'da_rivedere' && (
         <>
-          <p>{s.error ?? `Pronta! Ho trovato ${counts?.items ?? '…'} prodotti. Controlla e metti via 🎉`}</p>
+          <div className="working"><Mascot mood={s.error ? 'sbadato' : 'festa'} size={64} /><p>{s.error ?? `Pronta! Ho trovato ${counts?.items ?? '…'} prodotti. Controlla e metti via.`}</p></div>
           <div className="row-actions">
             <button className="btn primary" onClick={onReview}>Controlla la lista</button>
             {mine && (counts?.items ?? 0) === 0 && <button className="btn small ghost danger" onClick={cancel}>Elimina</button>}

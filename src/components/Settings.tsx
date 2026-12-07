@@ -73,7 +73,7 @@ export default function Settings({ session, profile, hub, hubs, onSwitchHub, onC
   return (
     <section>
       <div className="card">
-        <h3>{hub.emoji} Il tuo hub</h3>
+        <h3>{hub.emoji} {hub.name}</h3>
         {hubs.length > 1 && (
           <label>Hub attivo
             <select value={hub.id} onChange={e => onSwitchHub(e.target.value)}>
@@ -114,7 +114,7 @@ export default function Settings({ session, profile, hub, hubs, onSwitchHub, onC
       <GeminiKey />
 
       <div className="card">
-        <h3>🙋 Tu</h3>
+        <h3>Il tuo profilo</h3>
         <form className="inline-form" onSubmit={saveName}>
           <input value={name} onChange={e => setName(e.target.value)} maxLength={40} aria-label="Il tuo nome" />
           <button className="btn small" disabled={name.trim() === profile.display_name || !name.trim()}>Salva</button>
@@ -136,7 +136,7 @@ function InstallCard() {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent)
   return (
     <div className="card">
-      <h3>📲 Installa l’app</h3>
+      <h3>Installa l’app</h3>
       {ios ? (
         <p>Su iPhone: apri questa pagina con <b>Safari</b>, tocca <b>Condividi</b> ⬆️ e poi <b>Aggiungi alla schermata Home</b>. Così funzionano anche le notifiche.</p>
       ) : (
@@ -171,7 +171,8 @@ function Invites() {
 
   return (
     <div className="card">
-      <h3>🎟️ Inviti (amministratore)</h3>
+      <h3>Inviti</h3>
+      <p className="muted">Solo tu, come amministratore, puoi crearli.</p>
       <form className="inline-form" onSubmit={create}>
         <input value={note} onChange={e => setNote(e.target.value)} placeholder="Per chi è? (es. mamma)" maxLength={80} />
         <button className="btn small primary">Crea invito</button>
@@ -179,7 +180,7 @@ function Invites() {
       <ul className="members">
         {list.map(i => (
           <li key={i.code}>
-            <span><b className="code small">{i.code}</b> {i.note && <span className="muted">· {i.note}</span>}<br />
+            <span><b className="code small">{i.code}</b> {i.note && <span className="muted">per {i.note}</span>}<br />
               <small className="muted">{i.used_at ? `usato da ${i.used_email}` : 'libero'}</small></span>
             {!i.used_at && <span className="row-actions">
               <button className="btn small ghost" onClick={() => share(`Codice invito Indispensapp: ${i.code}\n${SITE}?invito=${i.code}`)}>Condividi</button>

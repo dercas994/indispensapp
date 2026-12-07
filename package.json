@@ -14,7 +14,9 @@
     "@capacitor/core": "^7.0.0",
     "@supabase/supabase-js": "^2.45.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "@fontsource/fredoka": "^5.1.0",
+    "@fontsource/nunito": "^5.1.0"
   },
   "devDependencies": {
     "@capacitor/android": "^7.0.0",

@@ -66,14 +66,14 @@ export default function CalendarView({ hub }: { hub: Hub }) {
 
       {expired.length > 0 && (
         <div className="card">
-          <h3>🧪 Già scaduti</h3>
+          <h3>Già scaduti</h3>
           <p className="muted">Controlla, annusa, decidi. Con coraggio.</p>
           <List items={expired} onOpen={setEditing} />
         </div>
       )}
 
       <div className="card">
-        <h3>⏳ Prossimi 14 giorni</h3>
+        <h3>Prossimi 14 giorni</h3>
         {next.length === 0 ? <p className="muted">Nessuna scadenza in arrivo. Sei sicuro di aver segnato tutto? 🤨</p> : <List items={next} onOpen={setEditing} />}
       </div>
 
