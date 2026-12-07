@@ -1,0 +1,13 @@
+{
+  "appId": "dercas.indispensapp",
+  "appName": "Indispensapp",
+  "webDir": "dist",
+  "server": {
+    "url": "https://dercas994.github.io/indispensapp/",
+    "androidScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "backgroundColor": "#FFF3DC"
+  }
+}

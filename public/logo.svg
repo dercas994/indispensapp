@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Indispensapp: il barattolo sbadato -->
+  <rect width="512" height="512" rx="112" fill="#FFF3DC"/>
+  <!-- coperchio -->
+  <rect x="146" y="92" width="220" height="62" rx="20" fill="#FF6B4A"/>
+  <rect x="146" y="92" width="220" height="22" rx="11" fill="#FF8A6E"/>
+  <!-- barattolo -->
+  <path d="M136 168c0-10 8-18 18-18h204c10 0 18 8 18 18v34c22 16 34 40 34 70v118c0 40-32 72-72 72H174c-40 0-72-32-72-72V272c0-30 12-54 34-70z" fill="#2BB673"/>
+  <path d="M150 230h212c20 14 30 32 30 54v100c0 30-24 54-54 54H174c-30 0-54-24-54-54V284c0-22 10-40 30-54z" fill="#47CC8A"/>
+  <!-- etichetta -->
+  <rect x="150" y="300" width="212" height="86" rx="18" fill="#FFF8EC"/>
+  <rect x="176" y="324" width="120" height="14" rx="7" fill="#2A2238" opacity=".25"/>
+  <rect x="176" y="350" width="80" height="14" rx="7" fill="#FF6B4A" opacity=".7"/>
+  <!-- occhi sbadati che guardano in direzioni diverse -->
+  <circle cx="208" cy="250" r="34" fill="#fff"/>
+  <circle cx="306" cy="250" r="34" fill="#fff"/>
+  <circle cx="196" cy="238" r="15" fill="#2A2238"/>
+  <circle cx="320" cy="262" r="15" fill="#2A2238"/>
+  <circle cx="191" cy="233" r="5" fill="#fff"/>
+  <circle cx="315" cy="257" r="5" fill="#fff"/>
+  <!-- punto di domanda -->
+  <path d="M398 96c0-26 22-44 48-44s46 18 46 40c0 30-34 32-34 56" fill="none" stroke="#FFC23C" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="458" cy="178" r="12" fill="#FFC23C"/>
+</svg>

@@ -1,0 +1,16 @@
+{
+  "name": "Indispensapp",
+  "short_name": "Indispensapp",
+  "description": "La dispensa per sbadati distrattoni",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FFF3DC",
+  "theme_color": "#FFF3DC",
+  "lang": "it",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
