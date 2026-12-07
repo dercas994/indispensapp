@@ -314,10 +314,11 @@ create table if not exists public.user_ai_keys (
 
 create or replace function public.set_gemini_key(p_key text)
 returns text language plpgsql security definer set search_path = public, vault as $$
-declare k text := trim(p_key); sid uuid; h text;
+declare k text := regexp_replace(coalesce(p_key, ''), '\s', '', 'g'); sid uuid; h text;
 begin
   if auth.uid() is null then raise exception 'Serve l''accesso'; end if;
-  if char_length(k) < 20 or char_length(k) > 200 or k !~ '^[A-Za-z0-9_\-]+$' then
+  -- formati Google: "AIza..." (classico) e "AQ.xxx" (nuovo); ammessi lettere, cifre, _ - .
+  if char_length(k) < 20 or char_length(k) > 300 or k !~ '^[A-Za-z0-9_.\-]+$' then
     raise exception 'CHIAVE_NON_VALIDA';
   end if;
   h := '…' || right(k, 4);

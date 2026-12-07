@@ -5,7 +5,7 @@ import { toast } from './Toast'
 const STEPS = [
   <>Apri <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer">Google AI Studio → API key</a> e accedi con un account Google (serve essere maggiorenni).</>,
   <>Premi <b>Crea chiave API</b> (“Create API key”). Se ti chiede un progetto, vai pure col primo proposto.</>,
-  <>Copia la chiave: è una lunga stringa che inizia di solito con <code>AIza</code>.</>,
+  <>Copia la chiave: è una lunga stringa che inizia con <code>AIza</code> oppure <code>AQ.</code></>,
   <>Incollala qui sotto e premi <b>Collega</b>. Fatto: vale su tutti i tuoi dispositivi.</>,
 ]
 
@@ -54,7 +54,7 @@ export default function GeminiKey() {
         <>
           <ol className="steps">{STEPS.map((s, i) => <li key={i}>{s}</li>)}</ol>
           <form className="form" onSubmit={save}>
-            <label>Chiave API<input value={key} onChange={e => setKey(e.target.value)} placeholder="AIza…" autoComplete="off" autoCapitalize="off" spellCheck={false} required /></label>
+            <label>Chiave API<input value={key} onChange={e => setKey(e.target.value)} placeholder="AIza… oppure AQ.…" autoComplete="off" autoCapitalize="off" spellCheck={false} required /></label>
             <div className="row-actions">
               <button className="btn primary" disabled={busy}>{busy ? 'Collego…' : 'Collega'}</button>
               <button type="button" className="btn ghost" onClick={() => setTutorial(false)}>Annulla</button>

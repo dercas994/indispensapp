@@ -14,7 +14,7 @@ export default function Shopping({ hub, onGoSettings }: { hub: Hub; onGoSettings
         <h2>Sessione spesa</h2>
         <p>Torni dal supermercato, scatti a raffica (fronte e data di ogni prodotto), premi <b>Invia spesa</b> e vai a fare altro.
           Il barattolo legge le etichette nel cloud, ti manda una notifica e tu devi solo controllare la lista.</p>
-        <button className="btn primary" disabled>In arrivo nel prossimo aggiornamento 🚧</button>
+        <button className="btn primary" disabled>🚧 In arrivo a breve</button>
       </div>
       <div className="card">
         <h3>Prima di cominciare</h3>
