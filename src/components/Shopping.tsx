@@ -4,7 +4,6 @@ import type { Hub } from '../lib/types'
 import { queueState, subscribe, waitFor } from '../lib/uploader'
 import Camera from './Camera'
 import Review from './Review'
-import ShoppingList from './ShoppingList'
 import { toast } from './Toast'
 import Mascot from './Mascot'
 import { IconCamera } from './Icons'
@@ -77,8 +76,6 @@ export default function Shopping({ hub, onGoSettings }: { hub: Hub; onGoSettings
 
   return (
     <section>
-      <ShoppingList hub={hub} />
-
       {(sessions ?? []).map(s => (
         <SessionCard key={s.id} s={s} me={me} onCamera={() => setCamera(s)} onReview={() => setReview(s)} onChanged={load} />
       ))}

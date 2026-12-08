@@ -11,13 +11,15 @@ import Settings from './components/Settings'
 import Logo from './components/Logo'
 import { Toaster } from './components/Toast'
 import Mascot from './components/Mascot'
-import { IconCalendar, IconCamera, IconJar, IconSliders } from './components/Icons'
+import { IconCalendar, IconCamera, IconJar, IconList, IconSliders } from './components/Icons'
+import ShoppingList from './components/ShoppingList'
 import type { ReactNode } from 'react'
 
-type Tab = 'dispensa' | 'calendario' | 'spesa' | 'altro'
+type Tab = 'dispensa' | 'calendario' | 'lista' | 'spesa' | 'altro'
 const TABS: { id: Tab; label: string; icon: ReactNode }[] = [
   { id: 'dispensa', label: 'Dispensa', icon: <IconJar /> },
   { id: 'calendario', label: 'Scadenze', icon: <IconCalendar /> },
+  { id: 'lista', label: 'Lista', icon: <IconList /> },
   { id: 'spesa', label: 'Spesa', icon: <IconCamera /> },
   { id: 'altro', label: 'Altro', icon: <IconSliders /> },
 ]
@@ -83,6 +85,7 @@ export default function App() {
       <main className="content">
         {tab === 'dispensa' && <Pantry hub={hub} />}
         {tab === 'calendario' && <CalendarView hub={hub} />}
+        {tab === 'lista' && <ShoppingList hub={hub} />}
         {tab === 'spesa' && <Shopping hub={hub} onGoSettings={() => go('altro')} />}
         {tab === 'altro' && <Settings session={session} profile={profile} hub={hub} hubs={hubs} onSwitchHub={switchHub} onChanged={reload} />}
       </main>

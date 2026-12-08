@@ -850,3 +850,9 @@ begin
 end $$;
 
 grant execute on function public.memory_key(text, text) to authenticated;
+
+-- =====================================================================
+--  Prezzi per prodotto preciso (nome + marca + formato) e banca prezzi condivisa
+--  (vedi migrazione "prezzi_collettivi": price_key, price_observations anonime,
+--   price_catalog leggibile da tutti, trigger record_price su products)
+-- =====================================================================

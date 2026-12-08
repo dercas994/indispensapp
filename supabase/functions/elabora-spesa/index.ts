@@ -71,6 +71,27 @@ function nextQuotaReset() {
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 const memKey = (name: string, brand: string) => (name.trim() + '|' + brand.trim()).replace(/\s+/g, ' ').toLowerCase()
+// stessa chiave della funzione SQL price_key: nome | marca | formato (senza spazi)
+const priceKey = (name: string, brand: string, size: string) =>
+  [name.trim().replace(/\s+/g, ' ').toLowerCase(), brand.trim().replace(/\s+/g, ' ').toLowerCase(), size.replace(/\s+/g, '').replace(/,/g, '.').toLowerCase()].join('|')
+
+/** Prezzo del prodotto preciso: prima quello pagato in questa casa, poi la media della comunità. */
+async function fillPrices(hubId: string, rows: Record<string, any>[]) {
+  if (!rows.length) return
+  const keys = [...new Set(rows.map(r => priceKey(r.name, r.brand, r.size)))]
+  const [{ data: own }, { data: shared }] = await Promise.all([
+    db.from('products').select('name, brand, size, price').eq('hub_id', hubId).not('price', 'is', null).in('price_source', ['scontrino', 'manuale']).order('created_at', { ascending: false }).limit(500),
+    db.from('price_catalog').select('key, median').in('key', keys),
+  ])
+  const mine = new Map<string, number>()
+  for (const p of own ?? []) { const k = priceKey(p.name, p.brand, p.size); if (!mine.has(k)) mine.set(k, Number(p.price)) }
+  const all = new Map((shared ?? []).map(c => [c.key as string, Number(c.median)]))
+  for (const r of rows) {
+    const k = priceKey(r.name, r.brand, r.size)
+    if (mine.has(k)) { r.price = mine.get(k); r.price_source = 'casa' }
+    else if (all.has(k)) { r.price = all.get(k); r.price_source = 'comunita' }
+  }
+}
 
 /* ------------------------------------------------------------------ */
 /*  Gemini                                                             */
@@ -307,7 +328,9 @@ async function processSession(sessionId: string) {
       const today = todayRome()
       const rows = items.filter(i => i && typeof i.name === 'string' && i.name.trim()).map(i => {
         // memoria della casa: stesso nome+marca, oppure stesso nome
-        const m = mem.find(x => x.key === memKey(i.name, i.brand ?? '')) ?? mem.find(x => x.name.toLowerCase() === i.name.trim().toLowerCase())
+        // memoria della casa: stesso nome+marca (esatta) oppure solo stesso nome (vale solo per categoria, posto e durata)
+        const exact = mem.find(x => x.key === memKey(i.name, i.brand ?? ''))
+        const m = exact ?? mem.find(x => x.name.toLowerCase() === i.name.trim().toLowerCase())
         const category = m?.category ?? (CATEGORIES.includes(i.category) ? i.category : 'altro')
         let expires = validDate(i.expires_on)
         let source = i.expiry_source === 'letta' && expires ? 'letta' : 'stimata'
@@ -318,8 +341,8 @@ async function processSession(sessionId: string) {
         const front = Number.isInteger(i.front_photo) && i.front_photo! >= 0 && i.front_photo! < used.length ? i.front_photo! : idx[0]
         return {
           session_id: sessionId,
-          name: (m?.name ?? i.name.trim()).slice(0, 80),
-          brand: (m?.brand ?? (i.brand ?? '').trim()).slice(0, 60),
+          name: (exact?.name ?? i.name.trim()).slice(0, 80),
+          brand: (exact?.brand ?? (i.brand ?? '').trim()).slice(0, 60),
           size: (i.size ?? '').trim().slice(0, 30),
           category,
           quantity: Math.min(99, Math.max(1, Math.round(Number(i.quantity) || 1))),
@@ -328,11 +351,13 @@ async function processSession(sessionId: string) {
           expiry_source: source,
           confidence: ['alta', 'media', 'bassa'].includes(i.confidence) ? i.confidence : 'media',
           ai_note: note.slice(0, 120),
-          price: m?.last_price ?? null,
+          price: null as number | null,
+          price_source: null as string | null,
           photo_ids: idx.map(n => used[n].id),
           thumb_path: (front !== undefined ? used[front].thumb_path : null) ?? m?.thumb_path ?? null,
         }
       })
+      await fillPrices(s.hub_id, rows)
       if (rows.length) {
         const { error } = await db.from('session_items').insert(rows)
         if (error) throw new Error('salvataggio voci: ' + error.message)
@@ -375,7 +400,7 @@ async function readReceipts(sessionId: string, userId?: string) {
         for (const p of res.data.prices as { index: number; unit_price: number }[]) {
           const it = items[p.index]
           const price = Math.round(Number(p.unit_price) * 100) / 100
-          if (it && price > 0 && price < 500) await db.from('session_items').update({ price }).eq('id', it.id)
+          if (it && price > 0 && price < 500) await db.from('session_items').update({ price, price_source: 'scontrino' }).eq('id', it.id)
         }
       }
     }
@@ -399,12 +424,12 @@ async function finish(sessionId: string) {
     first.quantity = Number(first.quantity) + Number(it.quantity)
     first.photo_ids = [...new Set([...(first.photo_ids ?? []), ...(it.photo_ids ?? [])])]
     first.thumb_path = first.thumb_path ?? it.thumb_path
-    first.price = first.price ?? it.price
+    if (first.price == null && it.price != null) { first.price = it.price; first.price_source = it.price_source }
     first._changed = true
     drop.push(it.id)
   }
   for (const it of seen.values()) if (it._changed) {
-    await db.from('session_items').update({ quantity: it.quantity, photo_ids: it.photo_ids, thumb_path: it.thumb_path, price: it.price }).eq('id', it.id)
+    await db.from('session_items').update({ quantity: it.quantity, photo_ids: it.photo_ids, thumb_path: it.thumb_path, price: it.price, price_source: it.price_source }).eq('id', it.id)
   }
   if (drop.length) await db.from('session_items').delete().in('id', drop)
   const n = (items?.length ?? 0) - drop.length

@@ -118,7 +118,7 @@ export default function ShoppingList({ hub }: { hub: Hub }) {
           </ul>
         </>
       )}
-      <p className="fineprint">Quando metti via una spesa fotografata, quello che hai comprato si spunta da solo.</p>
+      <p className="fineprint">Quando metti via una spesa fotografata (scheda Spesa), quello che hai comprato si spunta da solo.</p>
     </div>
   )
 }

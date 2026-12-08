@@ -7,11 +7,12 @@ import { useThumbs } from '../lib/thumbs'
 import type { ShopSession } from './Shopping'
 import { toast } from './Toast'
 import Mascot from './Mascot'
+import { SOURCE_LABEL, eur } from '../lib/prices'
 
 interface Item {
   id: string; name: string; brand: string; size: string; category: string; quantity: number; location: Location
   expires_on: string | null; expiry_source: 'letta' | 'stimata' | 'manuale' | null; confidence: 'alta' | 'media' | 'bassa'
-  ai_note: string; thumb_path: string | null; discarded: boolean; price: number | null
+  ai_note: string; thumb_path: string | null; discarded: boolean; price: number | null; price_source: string | null
 }
 
 const CONF = { alta: 'letto bene', media: 'da controllare', bassa: 'incerto, controlla' }
@@ -76,7 +77,7 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
                 <span className="product-exp">
                   <span className="badge">{expiryLabel(i.expires_on)}</span>
                   {i.expiry_source === 'stimata' && <small>≈ stimata</small>}
-                  {i.price != null && <small>{eur(i.price)}</small>}
+                  {i.price != null && <small>{i.price_source === 'comunita' ? '≈ ' : ''}{eur(i.price)}</small>}
                 </span>
               </button>
 
@@ -102,8 +103,9 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
                   </div>
                   <label>Prezzo di una confezione (€)
                     <input inputMode="decimal" defaultValue={i.price != null ? String(i.price).replace('.', ',') : ''} placeholder="dallo scontrino, se c’era"
-                      onBlur={e => { const v = e.target.value.trim(); const n = v ? Math.max(0, Number(v.replace(',', '.')) || 0) : null; if (n !== i.price) patch(i.id, { price: n }) }} />
+                      onBlur={e => { const v = e.target.value.trim(); const n = v ? Math.max(0, Number(v.replace(',', '.')) || 0) : null; if (n !== i.price) patch(i.id, { price: n, price_source: n == null ? null : 'manuale' }) }} />
                   </label>
+                  {i.price != null && i.price_source && <p className="muted price-hint">Prezzo {SOURCE_LABEL[i.price_source] ?? ''}. Vale solo per {[i.name, i.brand, i.size].filter(Boolean).join(', ')}.</p>}
                   <label>Categoria
                     <select value={i.category} onChange={e => patch(i.id, { category: e.target.value })}>
                       {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.label}</option>)}
@@ -126,10 +128,10 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
           <button className="btn primary big-btn" disabled={busy} onClick={confirmAll}>{busy ? 'Metto via…' : `Metti via tutto (${kept.length})`}</button>
         </div>
       )}
-      <p className="fineprint center">Le foto sono già state cancellate: restano solo le miniature dei prodotti che tieni.</p>
+      <p className="fineprint center">Le foto sono già state cancellate: restano solo le miniature dei prodotti che tieni.
+        I prezzi letti dagli scontrini finiscono, anonimi, nella banca prezzi comune: solo prodotto, prezzo e giorno, mai chi li ha comprati.</p>
     </section>
   )
 }
 
-const eur = (n: number) => n.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })
 const order = (i: Item) => (i.confidence === 'bassa' ? 0 : i.confidence === 'media' ? 1 : 2)

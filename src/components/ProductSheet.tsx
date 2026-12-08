@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { supabase, niceError } from '../lib/supabase'
 import { LOCATIONS, type ExpirySource, type Hub, type Location, type Product } from '../lib/types'
 import { CATEGORIES, categoryOf } from '../lib/categories'
 import { addDays, todayISO } from '../lib/dates'
 import Sheet from './Sheet'
 import { toast } from './Toast'
+import { communityPrice, eur } from '../lib/prices'
 
 export default function ProductSheet({ hub, product, defaultLocation, onClose }:
   { hub: Hub; product: Product | null; defaultLocation?: Location; onClose: () => void }) {
@@ -20,6 +21,11 @@ export default function ProductSheet({ hub, product, defaultLocation, onClose }:
   const [price, setPrice] = useState(product?.price != null ? String(product.price).replace('.', ',') : '')
   const [touchedLocation, setTouchedLocation] = useState(!!product || !!defaultLocation)
   const [busy, setBusy] = useState(false)
+  const [community, setCommunity] = useState<{ median: number; samples: number } | null>(null)
+  useEffect(() => {
+    const t = setTimeout(() => communityPrice(name, brand, size).then(setCommunity), 400)
+    return () => clearTimeout(t)
+  }, [name, brand, size])
   const [error, setError] = useState('')
 
   function pickCategory(id: string) {
@@ -37,6 +43,8 @@ export default function ProductSheet({ hub, product, defaultLocation, onClose }:
       quantity: Math.max(0, Number(quantity.replace(',', '.')) || 1), location,
       expires_on: expires || null, expiry_source: expires ? (source ?? 'manuale') : null, notes: notes.trim(),
       price: price.trim() ? Math.max(0, Number(price.replace(',', '.')) || 0) : null,
+      price_source: !price.trim() ? null
+        : product && product.price != null && Math.abs(product.price - (Number(price.replace(',', '.')) || 0)) < 0.001 ? (product.price_source ?? 'manuale') : 'manuale',
     }
     const { error } = product
       ? await supabase.from('products').update(row).eq('id', product.id)
@@ -79,6 +87,10 @@ export default function ProductSheet({ hub, product, defaultLocation, onClose }:
           {source === 'stimata' && expires && <span className="muted">Stima indicativa: controlla la confezione!</span>}
         </div>
         <label>Prezzo di una confezione (€)<input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="facoltativo, serve per gli euro sprecati" /></label>
+        {community && (
+          <p className="muted price-hint">Nella comunità costa in media <b>{eur(community.median)}</b> ({community.samples} {community.samples === 1 ? 'segnalazione' : 'segnalazioni'}) per {[name, brand, size].filter(Boolean).join(', ')}.
+            {!price && <> <button type="button" className="link" onClick={() => setPrice(String(community.median).replace('.', ','))}>Usa questo</button></>}</p>
+        )}
         <label>Note<input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Aperto, metà, nascosto dietro al latte…" maxLength={200} /></label>
         {error && <p className="error">{error}</p>}
         <button className="btn primary" disabled={busy}>{busy ? 'Salvo…' : product ? 'Salva' : 'Metti via'}</button>

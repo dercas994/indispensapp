@@ -23,6 +23,7 @@ export interface Product {
   frozen_on: string | null
   freezer_tip: string
   price: number | null
+  price_source: 'scontrino' | 'manuale' | 'casa' | 'comunita' | null
   status: 'attivo' | 'consumato' | 'buttato'
   added_by: string | null
   created_at: string
