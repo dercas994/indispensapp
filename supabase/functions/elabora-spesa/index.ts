@@ -70,6 +70,7 @@ function nextQuotaReset() {
   return new Date(now.getTime() + (86400 - elapsed + 300) * 1000)
 }
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+const memKey = (name: string, brand: string) => (name.trim() + '|' + brand.trim()).replace(/\s+/g, ' ').toLowerCase()
 
 /* ------------------------------------------------------------------ */
 /*  Gemini                                                             */
@@ -107,7 +108,7 @@ const SCHEMA = {
   required: ['items'],
 }
 
-function prompt(n: number, kind: string, today: string) {
+function prompt(n: number, kind: string, today: string, known: string[] = []) {
   const mode = kind === 'cumulativa'
     ? `La foto mostra PIÙ prodotti insieme (la spesa appoggiata sul tavolo). Elenca ogni prodotto riconoscibile; quantity = numero di confezioni uguali visibili. Le date di solito non si leggono: in quel caso stimale.`
     : `Ogni prodotto è fotografato di solito con 1 o 2 foto CONSECUTIVE: il fronte e il punto con la data di scadenza (a volte la data è nella stessa foto del fronte). Abbina le foto dello stesso prodotto in un'unica voce. Se più confezioni uguali compaiono nella stessa foto, usa quantity per contarle. Se due voci sono lo stesso prodotto con la stessa scadenza, uniscile sommando quantity.`
@@ -128,23 +129,42 @@ Per ogni prodotto restituisci:
 - confidence: "alta" se nome e data sono chiari, "media" se qualcosa è incerto, "bassa" se stai indovinando.
 - note: nota brevissima in italiano solo se utile (es. "data parzialmente coperta", "foto sfocata").
 - photos: gli indici delle foto usate per questo prodotto. front_photo: l'indice della foto che lo mostra meglio.
-Ignora le foto senza prodotti (vuote, sfocate, mani, scontrini) e non inventare prodotti che non vedi.`
+Ignora le foto senza prodotti (vuote, sfocate, mani, scontrini) e non inventare prodotti che non vedi.${known.length ? `
+
+Prodotti già comprati in questa casa (se ne riconosci uno, usa ESATTAMENTE lo stesso nome e la stessa marca):
+${known.join('\n')}` : ''}`
+}
+
+const RECEIPT_SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    prices: { type: 'ARRAY', items: { type: 'OBJECT', properties: { index: { type: 'INTEGER' }, unit_price: { type: 'NUMBER' } }, required: ['index', 'unit_price'] } },
+  },
+  required: ['prices'],
+}
+
+function receiptPrompt(list: string[]) {
+  return `Ti invio uno o più scontrini di un supermercato italiano e l'elenco dei prodotti comprati (letti dalle foto delle confezioni).
+Per ogni prodotto dell'elenco trova la riga dello scontrino che gli corrisponde (i nomi sugli scontrini sono abbreviati) e restituisci il prezzo in euro di UNA confezione:
+se la riga riguarda più pezzi (es. "2 x 1,29" oppure quantità 2), dividi. Considera gli sconti scritti sotto la riga. Se un prodotto non è sullo scontrino, non includerlo.
+Elenco (indice: prodotto):
+${list.join('\n')}`
 }
 
 type GeminiResult =
-  | { kind: 'ok'; items: AiItem[]; model: string }
+  | { kind: 'ok'; data: Record<string, any>; model: string }
   | { kind: 'paused'; resumeAt: Date; message: string }
   | { kind: 'badkey'; message: string }
 
-async function callGemini(key: string, model: string, images: string[], kind: string) {
-  const parts: unknown[] = [{ text: prompt(images.length, kind, todayRome()) }]
+async function callGemini(key: string, model: string, images: string[], text: string, schema: unknown) {
+  const parts: unknown[] = [{ text }]
   images.forEach((b64, i) => { parts.push({ text: `Foto ${i}:` }); parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } }) })
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({
       contents: [{ role: 'user', parts }],
-      generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: SCHEMA, maxOutputTokens: 8192 },
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 16384 },
     }),
     signal: AbortSignal.timeout(90_000),
   })
@@ -153,7 +173,7 @@ async function callGemini(key: string, model: string, images: string[], kind: st
 }
 
 /** Prova i modelli del livello indicato, uno dopo l'altro, saltando quelli senza quota. */
-async function askGemini(key: string, userId: string, images: string[], kind: string, tier: 'leggero' | 'pro'): Promise<GeminiResult> {
+async function askGemini(key: string, userId: string, images: string[], text: string, schema: unknown, tier: 'leggero' | 'pro'): Promise<GeminiResult> {
   const nowIso = new Date().toISOString()
   const [{ data: models }, { data: ex }] = await Promise.all([
     db.from('ai_models').select('model').eq('enabled', true).eq('tier', tier).order('rank'),
@@ -169,18 +189,17 @@ async function askGemini(key: string, userId: string, images: string[], kind: st
     if (blocked.has(model)) continue
     for (let attempt = 0; attempt < 2; attempt++) {
       let res: { status: number; body: Record<string, any> }
-      try { res = await callGemini(key, model, images, kind) } catch (e) {
+      try { res = await callGemini(key, model, images, text, schema) } catch (e) {
         console.log(model, 'errore di rete', (e as Error).message); await sleep(2000); continue
       }
       const err = res.body?.error
       if (res.status === 200) {
         const cand = res.body?.candidates?.[0]
-        const text = (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
+        const out = (cand?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join('')
         try {
-          const parsed = JSON.parse(text) as { items?: AiItem[] }
-          return { kind: 'ok', items: Array.isArray(parsed.items) ? parsed.items : [], model }
+          return { kind: 'ok', data: JSON.parse(out) as Record<string, any>, model }
         } catch {
-          console.log(model, 'risposta non leggibile', cand?.finishReason, text.slice(0, 200))
+          console.log(model, 'risposta non leggibile', cand?.finishReason, out.slice(0, 200))
           break // prova il modello successivo
         }
       }
@@ -241,8 +260,12 @@ async function processSession(sessionId: string) {
   if (!s) return
   try {
     const { data: photos } = await db.from('session_photos').select('id, path, thumb_path')
-      .eq('session_id', sessionId).eq('processed', false).order('created_at').limit(BATCH)
+      .eq('session_id', sessionId).eq('processed', false).eq('is_receipt', false).order('created_at').limit(BATCH)
     if (!photos?.length) return await finish(sessionId)
+
+    const { data: memory } = await db.from('product_memory').select('*').eq('hub_id', s.hub_id).order('times', { ascending: false }).limit(150)
+    const mem = (memory ?? []) as Record<string, any>[]
+    const known = mem.map(m => `- ${m.name}${m.brand ? ` (${m.brand})` : ''}`)
 
     const { data: key } = await db.rpc('read_gemini_key', { p_user: s.created_by })
     if (!key) {
@@ -262,7 +285,8 @@ async function processSession(sessionId: string) {
     if (missing.length) await db.from('session_photos').update({ processed: true }).in('id', missing.map(p => p.id))
 
     if (images.length) {
-      let res = await askGemini(key as string, s.created_by, images, s.kind, 'leggero')
+      const text = prompt(images.length, s.kind, todayRome(), known)
+      let res = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'leggero')
       if (res.kind === 'badkey') {
         await setSession(sessionId, { status: 'errore', error: res.message })
         return void await notify(s.created_by, '🔑 La chiave Gemini non funziona', 'Controllala o sostituiscila in Altro, poi premi Riprova.')
@@ -274,33 +298,39 @@ async function processSession(sessionId: string) {
       }
 
       // casi difficili: un secondo parere dal modello "pro", se ha ancora quota
-      if (res.items.some(i => i.confidence === 'bassa')) {
-        const pro = await askGemini(key as string, s.created_by, images, s.kind, 'pro')
-        if (pro.kind === 'ok' && pro.items.length) res = pro
+      let items: AiItem[] = Array.isArray(res.data.items) ? res.data.items : []
+      if (items.some(i => i.confidence === 'bassa')) {
+        const pro = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'pro')
+        if (pro.kind === 'ok' && Array.isArray(pro.data.items) && pro.data.items.length) { res = pro; items = pro.data.items }
       }
 
       const today = todayRome()
-      const rows = res.items.filter(i => i && typeof i.name === 'string' && i.name.trim()).map(i => {
-        const category = CATEGORIES.includes(i.category) ? i.category : 'altro'
+      const rows = items.filter(i => i && typeof i.name === 'string' && i.name.trim()).map(i => {
+        // memoria della casa: stesso nome+marca, oppure stesso nome
+        const m = mem.find(x => x.key === memKey(i.name, i.brand ?? '')) ?? mem.find(x => x.name.toLowerCase() === i.name.trim().toLowerCase())
+        const category = m?.category ?? (CATEGORIES.includes(i.category) ? i.category : 'altro')
         let expires = validDate(i.expires_on)
         let source = i.expiry_source === 'letta' && expires ? 'letta' : 'stimata'
+        let note = (i.note ?? '').trim()
+        if (source === 'stimata' && m?.typical_days) { expires = addDays(today, m.typical_days); note = `di solito in casa tua dura ${m.typical_days} giorni` }
         if (!expires) { expires = addDays(today, CATEGORY_DAYS[category]); source = 'stimata' }
         const idx = (i.photos ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < used.length)
         const front = Number.isInteger(i.front_photo) && i.front_photo! >= 0 && i.front_photo! < used.length ? i.front_photo! : idx[0]
         return {
           session_id: sessionId,
-          name: i.name.trim().slice(0, 80),
-          brand: (i.brand ?? '').trim().slice(0, 60),
+          name: (m?.name ?? i.name.trim()).slice(0, 80),
+          brand: (m?.brand ?? (i.brand ?? '').trim()).slice(0, 60),
           size: (i.size ?? '').trim().slice(0, 30),
           category,
           quantity: Math.min(99, Math.max(1, Math.round(Number(i.quantity) || 1))),
-          location: ['frigo', 'dispensa', 'freezer'].includes(i.location) ? i.location : 'dispensa',
+          location: m?.location ?? (['frigo', 'dispensa', 'freezer'].includes(i.location) ? i.location : 'dispensa'),
           expires_on: expires,
           expiry_source: source,
           confidence: ['alta', 'media', 'bassa'].includes(i.confidence) ? i.confidence : 'media',
-          ai_note: (i.note ?? '').trim().slice(0, 120),
+          ai_note: note.slice(0, 120),
+          price: m?.last_price ?? null,
           photo_ids: idx.map(n => used[n].id),
-          thumb_path: front !== undefined ? used[front].thumb_path ?? null : null,
+          thumb_path: (front !== undefined ? used[front].thumb_path : null) ?? m?.thumb_path ?? null,
         }
       })
       if (rows.length) {
@@ -313,7 +343,7 @@ async function processSession(sessionId: string) {
     // le foto grandi non servono più: via subito
     await db.storage.from('scansioni').remove(photos.map(p => p.path))
 
-    const { count } = await db.from('session_photos').select('id', { count: 'exact', head: true }).eq('session_id', sessionId).eq('processed', false)
+    const { count } = await db.from('session_photos').select('id', { count: 'exact', head: true }).eq('session_id', sessionId).eq('processed', false).eq('is_receipt', false)
     if ((count ?? 0) > 0) { await setSession(sessionId, { status: 'in_coda' }); await kick(sessionId) }
     else await finish(sessionId)
   } catch (e) {
@@ -326,9 +356,38 @@ async function processSession(sessionId: string) {
   }
 }
 
+/** Scontrini: Gemini abbina le righe ai prodotti letti e ricava il prezzo di una confezione. */
+async function readReceipts(sessionId: string, userId?: string) {
+  const { data: rec } = await db.from('session_photos').select('id, path').eq('session_id', sessionId).eq('is_receipt', true).eq('processed', false)
+  if (!rec?.length || !userId) return
+  try {
+    const { data: items } = await db.from('session_items').select('id, name, brand, size, quantity').eq('session_id', sessionId).eq('discarded', false).order('created_at')
+    const { data: key } = await db.rpc('read_gemini_key', { p_user: userId })
+    if (items?.length && key) {
+      const images: string[] = []
+      for (const r of rec.slice(0, 4)) {
+        const { data } = await db.storage.from('scansioni').download(r.path)
+        if (data) images.push(encodeBase64(new Uint8Array(await data.arrayBuffer())))
+      }
+      const list = items.map((it, i) => `${i}: ${it.name}${it.brand ? ` (${it.brand})` : ''}${it.size ? `, ${it.size}` : ''}, quantità ${Number(it.quantity)}`)
+      const res = images.length ? await askGemini(key as string, userId, images, receiptPrompt(list), RECEIPT_SCHEMA, 'leggero') : null
+      if (res?.kind === 'ok' && Array.isArray(res.data.prices)) {
+        for (const p of res.data.prices as { index: number; unit_price: number }[]) {
+          const it = items[p.index]
+          const price = Math.round(Number(p.unit_price) * 100) / 100
+          if (it && price > 0 && price < 500) await db.from('session_items').update({ price }).eq('id', it.id)
+        }
+      }
+    }
+  } catch (e) { console.log('scontrini', (e as Error).message) }
+  await db.from('session_photos').update({ processed: true }).in('id', rec.map(r => r.id))
+  await db.storage.from('scansioni').remove(rec.map(r => r.path))
+}
+
 /** Fine: unisce i doppioni tra un gruppo di foto e l'altro e passa alla revisione. */
 async function finish(sessionId: string) {
   const { data: sess } = await db.from('shopping_sessions').select('created_by').eq('id', sessionId).maybeSingle()
+  await readReceipts(sessionId, sess?.created_by)
   const { data: items } = await db.from('session_items').select('*').eq('session_id', sessionId).order('created_at')
   const norm = (x: string) => (x ?? '').toLowerCase().replace(/\s+/g, ' ').trim()
   const seen = new Map<string, Record<string, any>>()
@@ -340,11 +399,12 @@ async function finish(sessionId: string) {
     first.quantity = Number(first.quantity) + Number(it.quantity)
     first.photo_ids = [...new Set([...(first.photo_ids ?? []), ...(it.photo_ids ?? [])])]
     first.thumb_path = first.thumb_path ?? it.thumb_path
+    first.price = first.price ?? it.price
     first._changed = true
     drop.push(it.id)
   }
   for (const it of seen.values()) if (it._changed) {
-    await db.from('session_items').update({ quantity: it.quantity, photo_ids: it.photo_ids, thumb_path: it.thumb_path }).eq('id', it.id)
+    await db.from('session_items').update({ quantity: it.quantity, photo_ids: it.photo_ids, thumb_path: it.thumb_path, price: it.price }).eq('id', it.id)
   }
   if (drop.length) await db.from('session_items').delete().in('id', drop)
   const n = (items?.length ?? 0) - drop.length

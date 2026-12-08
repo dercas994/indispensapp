@@ -15,6 +15,8 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
   const [flash, setFlash] = useState(false)
   const [last, setLast] = useState<string | null>(null)
   const [q, setQ] = useState(queueState(sessionId))
+  const [receipt, setReceipt] = useState(false)
+  const [receipts, setReceipts] = useState(0)
 
   useEffect(() => subscribe(() => setQ(queueState(sessionId))), [sessionId])
 
@@ -54,8 +56,8 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
     const c = document.createElement('canvas')
     c.width = v.videoWidth; c.height = v.videoHeight
     c.getContext('2d')!.drawImage(v, 0, 0)
-    enqueue(sessionId, hubId, c)
-    setShots(n => n + 1)
+    enqueue(sessionId, hubId, c, receipt)
+    if (receipt) setReceipts(n => n + 1); else setShots(n => n + 1)
     setFlash(true); setTimeout(() => setFlash(false), 120)
     try { navigator.vibrate?.(25) } catch { /* niente */ }
     c.toBlob(b => { if (b) setLast(prev => { if (prev) URL.revokeObjectURL(prev); return URL.createObjectURL(b) }) }, 'image/jpeg', 0.5)
@@ -63,10 +65,13 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
 
   function addFiles(files: FileList | null) {
     if (!files) return
-    for (const f of Array.from(files)) if (f.type.startsWith('image/')) { enqueue(sessionId, hubId, f); setShots(n => n + 1) }
+    for (const f of Array.from(files)) if (f.type.startsWith('image/')) {
+      enqueue(sessionId, hubId, f, receipt)
+      if (receipt) setReceipts(n => n + 1); else setShots(n => n + 1)
+    }
   }
 
-  const hint = kind === 'cumulativa'
+  const hint = receipt ? 'Scontrino: inquadralo tutto, dritto e ben illuminato. Anche in più foto.' : kind === 'cumulativa'
     ? 'Metti la spesa sul tavolo, etichette verso l’alto, e scatta dall’alto.'
     : 'Prodotto per prodotto: prima il fronte, poi la data di scadenza.'
 
@@ -75,13 +80,13 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
       <div className="camera-top">
         <button className="cam-btn" onClick={onClose}>✕</button>
         <div className="cam-count">
-          <b>{shots} {shots === 1 ? 'foto' : 'foto'}</b>
+          <b>{shots} foto{receipts ? ` + ${receipts} scontrin${receipts === 1 ? 'o' : 'i'}` : ''}</b>
           <small>{q.pending > 0 ? `☁️ ${q.pending} in caricamento` : q.done > 0 ? '☁️ tutto caricato' : ''}{q.failed ? ` · ⚠️ ${q.failed} non riuscite` : ''}</small>
         </div>
         <button className="cam-btn done" onClick={onClose}>Fine</button>
       </div>
 
-      <div className="camera-view">
+      <div className={'camera-view' + (receipt ? ' receipt-mode' : '')}>
         <video ref={video} playsInline muted autoPlay />
         {!ready && !failed && <p className="cam-msg">Apro la fotocamera…</p>}
         {failed && <p className="cam-msg">{failed}</p>}
@@ -102,7 +107,10 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
             📷<input type="file" accept="image/*" capture="environment" onChange={e => { addFiles(e.target.files); e.target.value = '' }} />
           </label>
         )}
-        <div className="cam-side" />
+        <button className={'cam-side receipt' + (receipt ? ' on' : '')} onClick={() => setReceipt(r => !r)} aria-pressed={receipt}>
+          <span>🧾</span>
+          <small>{receipt ? 'Scontrino ✓' : 'Scontrino'}</small>
+        </button>
       </div>
     </div>
   )

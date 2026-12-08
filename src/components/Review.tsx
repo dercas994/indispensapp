@@ -11,7 +11,7 @@ import Mascot from './Mascot'
 interface Item {
   id: string; name: string; brand: string; size: string; category: string; quantity: number; location: Location
   expires_on: string | null; expiry_source: 'letta' | 'stimata' | 'manuale' | null; confidence: 'alta' | 'media' | 'bassa'
-  ai_note: string; thumb_path: string | null; discarded: boolean
+  ai_note: string; thumb_path: string | null; discarded: boolean; price: number | null
 }
 
 const CONF = { alta: 'letto bene', media: 'da controllare', bassa: 'incerto, controlla' }
@@ -76,6 +76,7 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
                 <span className="product-exp">
                   <span className="badge">{expiryLabel(i.expires_on)}</span>
                   {i.expiry_source === 'stimata' && <small>≈ stimata</small>}
+                  {i.price != null && <small>{eur(i.price)}</small>}
                 </span>
               </button>
 
@@ -99,6 +100,10 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
                     </label>
                     <label>Scadenza<input type="date" value={i.expires_on ?? ''} onChange={e => patch(i.id, { expires_on: e.target.value || null, expiry_source: e.target.value ? 'manuale' : null, confidence: 'alta' })} /></label>
                   </div>
+                  <label>Prezzo di una confezione (€)
+                    <input inputMode="decimal" defaultValue={i.price != null ? String(i.price).replace('.', ',') : ''} placeholder="dallo scontrino, se c’era"
+                      onBlur={e => { const v = e.target.value.trim(); const n = v ? Math.max(0, Number(v.replace(',', '.')) || 0) : null; if (n !== i.price) patch(i.id, { price: n }) }} />
+                  </label>
                   <label>Categoria
                     <select value={i.category} onChange={e => patch(i.id, { category: e.target.value })}>
                       {CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.emoji} {c.label}</option>)}
@@ -126,4 +131,5 @@ export default function Review({ session, hub, onClose }: { session: ShopSession
   )
 }
 
+const eur = (n: number) => n.toLocaleString('it-IT', { style: 'currency', currency: 'EUR' })
 const order = (i: Item) => (i.confidence === 'bassa' ? 0 : i.confidence === 'media' ? 1 : 2)

@@ -4,6 +4,7 @@ import type { Hub } from '../lib/types'
 import { queueState, subscribe, waitFor } from '../lib/uploader'
 import Camera from './Camera'
 import Review from './Review'
+import ShoppingList from './ShoppingList'
 import { toast } from './Toast'
 import Mascot from './Mascot'
 import { IconCamera } from './Icons'
@@ -76,6 +77,8 @@ export default function Shopping({ hub, onGoSettings }: { hub: Hub; onGoSettings
 
   return (
     <section>
+      <ShoppingList hub={hub} />
+
       {(sessions ?? []).map(s => (
         <SessionCard key={s.id} s={s} me={me} onCamera={() => setCamera(s)} onReview={() => setReview(s)} onChanged={load} />
       ))}
@@ -92,7 +95,7 @@ export default function Shopping({ hub, onGoSettings }: { hub: Hub; onGoSettings
         <div className="card hero">
           <Mascot mood="saluta" size={110} className="bob" />
           <h2 className="brand">Nuova spesa</h2>
-          <p>Scatti a raffica, premi <b>Invia spesa</b> e vai a fare altro: il barattolo legge le etichette nel cloud e tu controlli solo la lista.</p>
+          <p>Scatti a raffica, premi <b>Invia spesa</b> e vai a fare altro: il barattolo legge le etichette nel cloud e tu controlli solo la lista. Fotografa anche lo <b>scontrino</b> (tasto 🧾) e saprà i prezzi.</p>
           <div className="choice">
             <button className="btn primary" disabled={busy || !hint} onClick={() => start('singoli')}>
               Prodotto per prodotto<small>fronte + data, la più precisa</small>

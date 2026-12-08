@@ -22,6 +22,7 @@ export interface Product {
   notes: string
   frozen_on: string | null
   freezer_tip: string
+  price: number | null
   status: 'attivo' | 'consumato' | 'buttato'
   added_by: string | null
   created_at: string
@@ -35,3 +36,5 @@ export const LOCATIONS: { id: Location; label: string; emoji: string }[] = [
   { id: 'dispensa', label: 'Dispensa', emoji: '🗄️' },
   { id: 'freezer', label: 'Freezer', emoji: '❄️' },
 ]
+
+export interface ListItem { id: string; hub_id: string; name: string; category: string; qty: string; checked: boolean; created_at: string; checked_at: string | null }

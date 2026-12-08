@@ -5,7 +5,9 @@ import { categoryOf } from '../lib/categories'
 import { fmtQty } from '../lib/qty'
 import Mascot, { type Mood } from './Mascot'
 
-interface Ev { name: string; category: string; kind: 'consumato' | 'buttato' | 'congelato' | 'scongelato'; amount: number; created_at: string }
+interface Ev { name: string; category: string; kind: 'consumato' | 'buttato' | 'congelato' | 'scongelato'; amount: number; price: number | null; created_at: string }
+
+const eur = (n: number) => n.toLocaleString('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 })
 
 /** Com'è andato il mese: mangiato contro buttato, cosa si butta di più, quanto si è salvato col freezer. */
 export default function MonthStats({ hub }: { hub: Hub }) {
@@ -16,7 +18,7 @@ export default function MonthStats({ hub }: { hub: Hub }) {
     const from = month.toISOString()
     const to = new Date(month.getFullYear(), month.getMonth() + 1, 1).toISOString()
     setEvents(null)
-    supabase.from('product_events').select('name, category, kind, amount, created_at').eq('hub_id', hub.id)
+    supabase.from('product_events').select('name, category, kind, amount, price, created_at').eq('hub_id', hub.id)
       .gte('created_at', from).lt('created_at', to).then(({ data }) => setEvents((data ?? []) as Ev[]))
   }, [hub.id, month])
 
@@ -31,7 +33,8 @@ export default function MonthStats({ hub }: { hub: Hub }) {
       const k = e.name.trim(); const x = byName.get(k) ?? { n: 0, cat: e.category }; x.n += Number(e.amount); byName.set(k, x)
     }
     const worst = [...byName.entries()].sort((a, b) => b[1].n - a[1].n).slice(0, 3)
-    return { eaten, thrown, frozen, saved, worst }
+    const euro = (k: string) => (events ?? []).filter(e => e.kind === k && e.price != null).reduce((n, e) => n + Number(e.amount) * Number(e.price), 0)
+    return { eaten, thrown, frozen, saved, worst, lostEur: euro('buttato'), usedEur: euro('consumato') }
   }, [events])
 
   const now = new Date()
@@ -66,6 +69,11 @@ export default function MonthStats({ hub }: { hub: Hub }) {
               <i style={{ width: `${s.saved}%` }} />
               <span>{s.saved}% consumato, {100 - s.saved}% sprecato</span>
             </div>
+          )}
+          {(s.lostEur > 0 || s.usedEur > 0) && (
+            <p className="euro">{s.lostEur > 0
+              ? <>Nel bidone sono finiti circa <b>{eur(s.lostEur)}</b>{s.usedEur > 0 ? <> (e ne hai mangiati {eur(s.usedEur)})</> : null}.</>
+              : <>Zero euro buttati, {eur(s.usedEur)} di roba mangiata. 💪</>}</p>
           )}
           {s.worst.length > 0 && (
             <>

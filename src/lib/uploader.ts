@@ -7,7 +7,7 @@ import { prepare } from './image'
  * e miniatura in "miniature" (resta solo se il prodotto viene tenuto).
  */
 export interface QueueState { pending: number; done: number; failed: number }
-type Job = { sessionId: string; hubId: string; src: Blob | HTMLCanvasElement }
+type Job = { sessionId: string; hubId: string; src: Blob | HTMLCanvasElement; receipt: boolean }
 
 const states = new Map<string, QueueState>()
 const listeners = new Set<() => void>()
@@ -21,21 +21,21 @@ const bump = (id: string, k: keyof QueueState, n: number) => {
   const s = { ...queueState(id) }; s[k] += n; states.set(id, s); notify()
 }
 
-export function enqueue(sessionId: string, hubId: string, src: Blob | HTMLCanvasElement) {
-  jobs.push({ sessionId, hubId, src }); bump(sessionId, 'pending', 1)
+export function enqueue(sessionId: string, hubId: string, src: Blob | HTMLCanvasElement, receipt = false) {
+  jobs.push({ sessionId, hubId, src, receipt }); bump(sessionId, 'pending', 1)
   if (!running) run()
 }
 
 async function uploadOne(j: Job) {
-  const { full, thumb } = await prepare(j.src)
+  const { full, thumb } = await prepare(j.src, j.receipt ? 2200 : 1600)
   const id = crypto.randomUUID()
   const path = `${j.hubId}/${j.sessionId}/${id}.jpg`
   for (let attempt = 0; ; attempt++) {
     try {
       const a = await supabase.storage.from('scansioni').upload(path, full, { contentType: 'image/jpeg', upsert: true })
       if (a.error) throw a.error
-      const b = await supabase.storage.from('miniature').upload(path, thumb, { contentType: 'image/jpeg', upsert: true })
-      const { error } = await supabase.from('session_photos').insert({ id, session_id: j.sessionId, path, thumb_path: b.error ? null : path })
+      const b = j.receipt ? { error: true } : await supabase.storage.from('miniature').upload(path, thumb, { contentType: 'image/jpeg', upsert: true })
+      const { error } = await supabase.from('session_photos').insert({ id, session_id: j.sessionId, path, thumb_path: b.error ? null : path, is_receipt: j.receipt })
       if (error) throw error
       return
     } catch (e) {

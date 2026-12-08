@@ -16,9 +16,9 @@ function draw(img: ImageBitmap | HTMLCanvasElement, max: number) {
 const blob = (c: HTMLCanvasElement, q: number) =>
   new Promise<Blob>((res, rej) => c.toBlob(b => (b ? res(b) : rej(new Error('Foto non leggibile'))), 'image/jpeg', q))
 
-export async function prepare(src: Blob | HTMLCanvasElement): Promise<{ full: Blob; thumb: Blob }> {
+export async function prepare(src: Blob | HTMLCanvasElement, max = 1600): Promise<{ full: Blob; thumb: Blob }> {
   const img = await toBitmap(src)
-  const full = await blob(draw(img, 1600), 0.82)
+  const full = await blob(draw(img, max), 0.82)
   const thumb = await blob(draw(img, 240), 0.7)
   if ('close' in img) img.close()
   return { full, thumb }

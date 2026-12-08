@@ -17,6 +17,7 @@ export default function ProductSheet({ hub, product, defaultLocation, onClose }:
   const [expires, setExpires] = useState(product?.expires_on ?? '')
   const [source, setSource] = useState<ExpirySource | null>(product?.expiry_source ?? null)
   const [notes, setNotes] = useState(product?.notes ?? '')
+  const [price, setPrice] = useState(product?.price != null ? String(product.price).replace('.', ',') : '')
   const [touchedLocation, setTouchedLocation] = useState(!!product || !!defaultLocation)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -35,6 +36,7 @@ export default function ProductSheet({ hub, product, defaultLocation, onClose }:
       hub_id: hub.id, name: name.trim(), brand: brand.trim(), size: size.trim(), category,
       quantity: Math.max(0, Number(quantity.replace(',', '.')) || 1), location,
       expires_on: expires || null, expiry_source: expires ? (source ?? 'manuale') : null, notes: notes.trim(),
+      price: price.trim() ? Math.max(0, Number(price.replace(',', '.')) || 0) : null,
     }
     const { error } = product
       ? await supabase.from('products').update(row).eq('id', product.id)
@@ -76,6 +78,7 @@ export default function ProductSheet({ hub, product, defaultLocation, onClose }:
           {expires && <button type="button" className="btn small ghost" onClick={() => { setExpires(''); setSource(null) }}>Senza data</button>}
           {source === 'stimata' && expires && <span className="muted">Stima indicativa: controlla la confezione!</span>}
         </div>
+        <label>Prezzo di una confezione (€)<input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="facoltativo, serve per gli euro sprecati" /></label>
         <label>Note<input value={notes} onChange={e => setNotes(e.target.value)} placeholder="Aperto, metà, nascosto dietro al latte…" maxLength={200} /></label>
         {error && <p className="error">{error}</p>}
         <button className="btn primary" disabled={busy}>{busy ? 'Salvo…' : product ? 'Salva' : 'Metti via'}</button>

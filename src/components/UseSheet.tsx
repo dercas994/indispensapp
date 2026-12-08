@@ -4,11 +4,11 @@ import type { Product } from '../lib/types'
 import { fmtQty } from '../lib/qty'
 import Sheet from './Sheet'
 import { toast } from './Toast'
-import { undoToast } from './actions'
+import { addToList, undoToast } from './actions'
 
 /** "Quanto ne hai usato?": mangiato o buttato, tutto o in parte. */
-export default function UseSheet({ product, initialKind = 'consumato', onClose }:
-  { product: Product; initialKind?: 'consumato' | 'buttato'; onClose: () => void }) {
+export default function UseSheet({ product, initialKind = 'consumato', onClose, onOpened }:
+  { product: Product; initialKind?: 'consumato' | 'buttato'; onClose: () => void; onOpened?: (p: Product) => void }) {
   const [kind, setKind] = useState<'consumato' | 'buttato'>(initialKind)
   const [busy, setBusy] = useState(false)
   const q = Number(product.quantity)
@@ -22,8 +22,11 @@ export default function UseSheet({ product, initialKind = 'consumato', onClose }
     const all = amount === null || amount >= q - 0.001
     undoToast(data as string, kind === 'consumato'
       ? (all ? 'Finito! Spreco evitato 🎉' : `Segnato: ne hai usato ${fmtQty(amount!)} 🍽️`)
-      : (all ? 'Buttato. Lo segno nelle statistiche 🫣' : `Buttato ${fmtQty(amount!)}. Capita 🤷`))
+      : (all ? 'Buttato. Lo segno nelle statistiche 🫣' : `Buttato ${fmtQty(amount!)}. Capita 🤷`),
+      all ? { label: 'Ricompra', run: () => addToList(product.hub_id, product.name, product.category) } : undefined)
     onClose()
+    // appena aperto: la scadenza di solito si accorcia
+    if (!all && !product.opened_on && product.location !== 'freezer') onOpened?.(product)
   }
 
   return (

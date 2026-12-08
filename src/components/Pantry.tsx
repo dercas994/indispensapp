@@ -11,7 +11,9 @@ import Mascot, { type Mood } from './Mascot'
 import { IconAll, IconCheck, IconFridge, IconMinus, IconPlus, IconSearch, IconShelf, IconSnow, IconThaw, IconTrash } from './Icons'
 import UseSheet from './UseSheet'
 import FreezeSheet from './FreezeSheet'
-import { undoToast } from './actions'
+import { addToList, undoToast } from './actions'
+import OpenedSheet from './OpenedSheet'
+import RecipesSheet from './RecipesSheet'
 import { fmtQty } from '../lib/qty'
 import { toast } from './Toast'
 import InstallBanner from './InstallBanner'
@@ -41,6 +43,8 @@ export default function Pantry({ hub }: { hub: Hub }) {
   const [editing, setEditing] = useState<Product | 'nuovo' | null>(null)
   const [using, setUsing] = useState<Product | null>(null)
   const [freezing, setFreezing] = useState<Product | null>(null)
+  const [opened, setOpened] = useState<Product | null>(null)
+  const [recipes, setRecipes] = useState(false)
   const thumb = useThumbs((items ?? []).map(p => p.thumb_path))
 
   const counts = useMemo(() => {
@@ -72,7 +76,8 @@ export default function Pantry({ hub }: { hub: Hub }) {
   async function useAll(p: Product, kind: 'consumato' | 'buttato') {
     const { data, error } = await supabase.rpc('use_product', { p_product: p.id, p_kind: kind, p_amount: null })
     if (error) { toast(niceError(error)); return }
-    undoToast(data as string, kind === 'consumato' ? 'Finito! Spreco evitato 🎉' : 'Buttato. Lo segno nelle statistiche 🫣')
+    undoToast(data as string, kind === 'consumato' ? 'Finito! Spreco evitato 🎉' : 'Buttato. Lo segno nelle statistiche 🫣',
+      { label: 'Ricompra', run: () => addToList(hub.id, p.name, p.category) })
   }
   async function thaw(p: Product) {
     const { data, error } = await supabase.rpc('thaw_product', { p_product: p.id, p_days: 2 })
@@ -84,7 +89,10 @@ export default function Pantry({ hub }: { hub: Hub }) {
     <section>
       <div className={'hero-talk mood-' + mood}>
         <Mascot mood={mood} size={96} className={mood === 'panico' ? 'shake' : 'bob'} />
-        <div className="bubble">{items === null ? 'Apro gli sportelli…' : line}</div>
+        <div className="bubble">
+          {items === null ? 'Apro gli sportelli…' : line}
+          {!!items?.length && <button className="bubble-action" onClick={() => setRecipes(true)}>🍳 Cosa cucino?</button>}
+        </div>
       </div>
 
       <InstallBanner />
@@ -145,7 +153,9 @@ export default function Pantry({ hub }: { hub: Hub }) {
       </ul>
 
       <button className="fab" onClick={() => setEditing('nuovo')} aria-label="Aggiungi prodotto"><IconPlus size={28} /></button>
-      {using && <UseSheet product={using} onClose={() => setUsing(null)} />}
+      {using && <UseSheet product={using} onClose={() => setUsing(null)} onOpened={p => setOpened(p)} />}
+      {opened && <OpenedSheet product={opened} onClose={() => setOpened(null)} />}
+      {recipes && <RecipesSheet hub={hub} onClose={() => setRecipes(false)} />}
       {freezing && <FreezeSheet product={freezing} onClose={() => setFreezing(null)} />}
       {editing && <ProductSheet hub={hub} product={editing === 'nuovo' ? null : editing}
         defaultLocation={filter === 'tutto' ? undefined : filter} onClose={() => setEditing(null)} />}
