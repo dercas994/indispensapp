@@ -463,3 +463,4 @@ input::placeholder { color: #A6A5BF; }
 .torch.on { background: var(--mustard); }
 .guide-actions { display: flex; justify-content: space-between; gap: .5rem; padding: .7rem .9rem 0; }
 .shutter.date { background: var(--mustard); }
+.cam-btn.skip { background: var(--mustard); color: var(--ink); }

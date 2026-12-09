@@ -115,7 +115,7 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
   const hint = receipt ? 'Scontrino: inquadralo tutto, dritto e ben illuminato. Anche in più foto.'
     : kind === 'cumulativa' ? 'Metti la spesa sul tavolo, etichette verso l’alto, e scatta dall’alto.'
     : pos.step === 'fronte' ? 'Inquadra il davanti della confezione.'
-    : 'Gira la confezione: inquadra la data (retro, tappo, fondo…).'
+    : 'Ora la data (retro, tappo, fondo…). Se era già sul davanti, salta.'
   const done = guided ? pos.item - 1 : 0
 
   return (
@@ -149,7 +149,7 @@ export default function Camera({ sessionId, hubId, kind, onClose }:
 
       {guided && !receipt && (
         <div className="guide-actions">
-          {pos.step === 'data' ? <button className="cam-btn" onClick={skipDate}>Senza data ⏭</button> : <span />}
+          {pos.step === 'data' ? <button className="cam-btn skip" onClick={skipDate}>Data già nella foto o assente ⏭</button> : <span />}
           {(pos.step === 'data' || pos.item > 1) && ready ? <button className="cam-btn" onClick={() => shoot(true)}>＋ Altra foto di questa</button> : <span />}
         </div>
       )}

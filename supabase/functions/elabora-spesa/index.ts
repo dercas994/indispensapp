@@ -137,7 +137,8 @@ function prompt(n: number, kind: string, today: string, known: string[] = [], gu
     ? `Le foto sono già raggruppate per CONFEZIONE: accanto a ogni foto trovi "confezione N" e se è il fronte, la data o una foto in più.
 Ogni confezione N è un oggetto fisico DISTINTO che è stato comprato: restituisci ESATTAMENTE una voce per ogni confezione N (con item_no = N), anche se due confezioni sono identiche. Non unirle tra loro e non dividerle.
 quantity = 1 per ogni confezione, a meno che nella foto del fronte si vedano chiaramente più pezzi uguali separati (allora conta i pezzi).
-La data di una confezione si legge nelle sue foto "data" (retro, tappo, fondo, bordo).`
+La data di una confezione si legge nelle sue foto "data" (retro, tappo, fondo, bordo). Se una confezione non ha foto "data", cercala nella foto del fronte:
+molti prodotti (carne e pesce in vaschetta, affettati, formaggi al banco) hanno l'etichetta con la data proprio davanti. Se non c'è da nessuna parte, stimala.`
     : kind === 'cumulativa'
     ? `La foto mostra PIÙ prodotti insieme (la spesa appoggiata sul tavolo). Elenca ogni prodotto riconoscibile; quantity = numero di confezioni uguali visibili. Le date di solito non si leggono: in quel caso stimale.`
     : `Ogni prodotto è fotografato di solito con 1 o 2 foto CONSECUTIVE: il fronte e il punto con la data di scadenza (a volte la data è nella stessa foto del fronte). Abbina le foto dello stesso prodotto in un'unica voce. Se più confezioni uguali compaiono nella stessa foto, usa quantity per contarle. Se due voci sono lo stesso prodotto con la stessa scadenza, uniscile sommando quantity.`
