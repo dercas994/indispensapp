@@ -186,23 +186,22 @@ type GeminiResult =
   | { kind: 'paused'; resumeAt: Date; message: string }
   | { kind: 'badkey'; message: string }
 
-async function callGemini(key: string, model: string, images: string[], text: string, schema: unknown, labels?: string[]) {
+async function callGemini(key: string, model: string, images: string[], text: string, schema: unknown, labels?: string[], thinking = true) {
   const parts: unknown[] = [{ text }]
   images.forEach((b64, i) => { parts.push({ text: labels?.[i] ?? `Foto ${i}:` }); parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } }) })
+  const generationConfig: Record<string, unknown> = { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 8192 }
+  // I modelli Gemini 3 ragionano a lungo di default: per leggere etichette basta poco (molto più veloce).
+  if (thinking) generationConfig.thinkingConfig = { thinkingLevel: 'low' }
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: 16384 },
-    }),
-    signal: AbortSignal.timeout(90_000),
+    body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
+    signal: AbortSignal.timeout(70_000),
   })
   const j = await r.json().catch(() => ({}))
   return { status: r.status, body: j as Record<string, any> }
 }
 
-/** Prova i modelli del livello indicato, uno dopo l'altro, saltando quelli senza quota. */
 async function askGemini(key: string, userId: string, images: string[], text: string, schema: unknown, tier: 'leggero' | 'pro', labels?: string[]): Promise<GeminiResult> {
   const nowIso = new Date().toISOString()
   const [{ data: models }, { data: ex }] = await Promise.all([
@@ -217,11 +216,15 @@ async function askGemini(key: string, userId: string, images: string[], text: st
 
   for (const { model } of (models ?? []) as { model: string }[]) {
     if (blocked.has(model)) continue
-    for (let attempt = 0; attempt < 2; attempt++) {
+    let thinking = true
+    for (let attempt = 0; attempt < 3; attempt++) {
       let res: { status: number; body: Record<string, any> }
-      try { res = await callGemini(key, model, images, text, schema, labels) } catch (e) {
-        console.log(model, 'errore di rete', (e as Error).message); await sleep(2000); continue
+      const t0 = Date.now()
+      try { res = await callGemini(key, model, images, text, schema, labels, thinking) } catch (e) {
+        // troppo lento o rete giù: non riprovo lo stesso modello (si sforerebbe il tempo massimo), passo al prossimo
+        console.log(model, 'errore di rete', (e as Error).message, `${Date.now() - t0}ms`); break
       }
+      console.log(model, res.status, `${Date.now() - t0}ms`, images.length, 'foto')
       const err = res.body?.error
       if (res.status === 200) {
         const cand = res.body?.candidates?.[0]
@@ -236,6 +239,7 @@ async function askGemini(key: string, userId: string, images: string[], text: st
       const msg = String(err?.message ?? '')
       const details = JSON.stringify(err?.details ?? [])
       console.log(model, res.status, err?.status, msg.slice(0, 200))
+      if (res.status === 400 && thinking && /thinking/i.test(msg)) { thinking = false; continue } // modello senza thinkingLevel
       if (res.status === 429) {
         const perDay = /PerDay|per day|daily/i.test(details + msg)
         const delay = Number((details.match(/"retryDelay":"(\d+)/) ?? [])[1] ?? 0)

@@ -85,22 +85,23 @@ async function askGemini(key: string, userId: string, text: string, schema: unkn
   const blocked = new Set((ex ?? []).map(e => e.model))
   for (const { model } of (models ?? []) as { model: string }[]) {
     if (blocked.has(model)) continue
-    try {
+    for (const thinking of [true, false]) try {
+      const generationConfig: Record<string, unknown> = { temperature: 0.4, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: maxTokens }
+      if (thinking) generationConfig.thinkingConfig = { thinkingLevel: 'low' }
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text }] }],
-          generationConfig: { temperature: 0.4, responseMimeType: 'application/json', responseSchema: schema, maxOutputTokens: maxTokens },
-        }),
+        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text }] }], generationConfig }),
         signal: AbortSignal.timeout(45_000),
       })
-      if (r.status === 429 || r.status === 404) continue
-      if (!r.ok) return null
+      if (r.status === 429 || r.status === 404) break
       const j = await r.json()
+      if (r.status === 400 && thinking && /thinking/i.test(JSON.stringify(j))) continue
+      if (!r.ok) break
       const out = JSON.parse((j.candidates?.[0]?.content?.parts ?? []).map((p: { text?: string }) => p.text ?? '').join(''))
       if (out && typeof out === 'object') return out as Record<string, any>
-    } catch { /* prova il prossimo */ }
+      break
+    } catch { break /* prova il prossimo modello */ }
   }
   return null
 }
