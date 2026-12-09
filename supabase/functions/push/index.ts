@@ -3,6 +3,7 @@
 //   POST { action: 'test' }                     (utente) → notifica di prova ai miei dispositivi
 //   POST { action: 'send', user_ids, title, body, link, tag }   (x-cron-secret) → manda a quegli utenti
 //   POST { action: 'scadenze' }                 (x-cron-secret, ogni ora) → avviso scadenze all'ora scelta
+//                                               e, il lunedì, il riepilogo della settimana
 // Le chiavi VAPID le crea questa funzione alla prima richiesta e restano nel database (push_private).
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { generateVapid, sendWebPush, type VapidKeys } from './webpush.ts'
@@ -67,10 +68,11 @@ async function sendTo(userIds: string[], m: Msg) {
 
 /* ---------------- avviso scadenze ---------------- */
 function romeNow() {
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit' })
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome', hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', weekday: 'short' })
     .formatToParts(new Date()).map(x => [x.type, x.value]))
-  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24 }
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: Number(p.hour) % 24, monday: p.weekday === 'Mon' }
 }
+const dayName = (iso: string) => new Date(iso + 'T12:00:00Z').toLocaleDateString('it-IT', { weekday: 'short', timeZone: 'UTC' })
 const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)]
 const names = (list: { name: string }[]) => {
@@ -78,21 +80,42 @@ const names = (list: { name: string }[]) => {
   return n.length <= 2 ? n.join(' e ') : `${n.slice(0, 2).join(', ')} e altri ${n.length - 2}`
 }
 
-async function scadenze() {
-  const { day, hour } = romeNow()
+async function scadenze(force = false) {
+  const { day, hour, monday } = romeNow()
   const tomorrow = addDays(day, 1)
-  const { data: people } = await db.from('profiles').select('id, last_expiry_notice').eq('notify_expiry', true).eq('notify_hour', hour)
+  const week = addDays(day, 6)
+  const { data: people } = await db.from('profiles').select('id, notify_expiry, notify_weekly, last_expiry_notice, last_weekly_notice').eq('notify_hour', hour)
   let sent = 0
   for (const u of people ?? []) {
-    if (u.last_expiry_notice === day) continue
+    const weekly = (monday || force) && u.notify_weekly && u.last_weekly_notice !== day
+    const daily = u.notify_expiry && u.last_expiry_notice !== day
+    if (!weekly && !daily) continue
     const { data: hubs } = await db.from('hub_members').select('hub_id').eq('user_id', u.id)
     const ids = (hubs ?? []).map(h => h.hub_id)
     if (!ids.length) continue
-    const { data: prods } = await db.from('products').select('name, expires_on').in('hub_id', ids).eq('status', 'attivo').lte('expires_on', tomorrow).order('expires_on')
+    const { data: prods } = await db.from('products').select('name, expires_on').in('hub_id', ids).eq('status', 'attivo').lte('expires_on', weekly ? week : tomorrow).order('expires_on')
     const expired = (prods ?? []).filter(p => p.expires_on < day)
+    let m: Msg | null = null
+
+    if (weekly) {
+      // lunedì: riepilogo della settimana (sostituisce l'avviso del giorno)
+      const thisWeek = (prods ?? []).filter(p => p.expires_on >= day && p.expires_on <= week)
+      const list = thisWeek.slice(0, 4).map(p => `${p.name} (${p.expires_on === day ? 'oggi' : p.expires_on === tomorrow ? 'domani' : dayName(p.expires_on)})`)
+      const more = thisWeek.length > 4 ? ` e altri ${thisWeek.length - 4}` : ''
+      m = thisWeek.length
+        ? { title: pick(['📅 La settimana in dispensa', '📅 Buon lunedì, sbadato!', '🫙 Il piano della settimana']),
+            body: `${thisWeek.length === 1 ? 'Scade' : 'Scadono'} questa settimana: ${list.join(', ')}${more}.${expired.length ? ` E ${expired.length} ${expired.length === 1 ? 'è già scaduto' : 'sono già scaduti'} 👀` : ''}` }
+        : { title: '📅 Buon lunedì!', body: expired.length
+            ? `Questa settimana niente in scadenza, ma ${expired.length} ${expired.length === 1 ? 'cosa è già scaduta' : 'cose sono già scadute'}: dai un’occhiata.`
+            : pick(['Nessuna scadenza in vista questa settimana. Il barattolo è fiero di te 🫙', 'Settimana tranquilla: niente in scadenza. Goditela 😌']) }
+      m.link = APP + '#calendario'; m.tag = 'settimana'
+      sent += await sendTo([u.id], m)
+      await db.from('profiles').update({ last_weekly_notice: day, last_expiry_notice: day }).eq('id', u.id)
+      continue
+    }
+
     const today = (prods ?? []).filter(p => p.expires_on === day)
     const tom = (prods ?? []).filter(p => p.expires_on === tomorrow)
-    let m: Msg | null = null
     if (today.length) m = { title: pick(['⏰ Oggi è il grande giorno', '⏰ Scade OGGI', '🍳 Cena creativa in vista']), body: `${names(today)} ${today.length === 1 ? 'scade' : 'scadono'} oggi.${tom.length ? ` Domani tocca a ${names(tom)}.` : ''}` }
     else if (tom.length) m = { title: pick(['👀 Domani scade qualcosa', '🫙 Il barattolo ti avvisa', '⏳ Tic tac']), body: `${names(tom)} ${tom.length === 1 ? 'scade' : 'scadono'} domani. Pensaci oggi!` }
     else if (expired.length) m = { title: pick(['🧪 Esperimenti in frigo', '😬 Qualcosa è scaduto']), body: `${names(expired)}: ${expired.length === 1 ? 'è scaduto' : 'sono scaduti'}. Annusa con prudenza e segnalo come buttato o mangiato.` }
@@ -102,7 +125,7 @@ async function scadenze() {
     }
     await db.from('profiles').update({ last_expiry_notice: day }).eq('id', u.id)
   }
-  return { ora: hour, inviati: sent }
+  return { ora: hour, lunedi: monday, inviati: sent }
 }
 
 /* ---------------- server ---------------- */
@@ -113,7 +136,7 @@ Deno.serve(async req => {
 
   const internal = !!req.headers.get('x-cron-secret') && req.headers.get('x-cron-secret') === await cronSecret()
   if (internal) {
-    if (body.action === 'scadenze') return json(await scadenze())
+    if (body.action === 'scadenze') return json(await scadenze(!!body.force_weekly))
     if (body.action === 'send') return json({ sent: await sendTo(body.user_ids ?? [], body as Msg) })
     return json({ error: 'azione sconosciuta' }, 400)
   }

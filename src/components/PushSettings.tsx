@@ -10,11 +10,12 @@ export default function PushSettings({ userId }: { userId: string }) {
   const [busy, setBusy] = useState(false)
   const [expiry, setExpiry] = useState(true)
   const [hour, setHour] = useState(9)
+  const [weekly, setWeekly] = useState(true)
 
   useEffect(() => {
     pushState().then(setState)
-    supabase.from('profiles').select('notify_expiry, notify_hour').eq('id', userId).maybeSingle().then(({ data }) => {
-      if (data) { setExpiry(data.notify_expiry); setHour(data.notify_hour) }
+    supabase.from('profiles').select('notify_expiry, notify_hour, notify_weekly').eq('id', userId).maybeSingle().then(({ data }) => {
+      if (data) { setExpiry(data.notify_expiry); setHour(data.notify_hour); setWeekly(data.notify_weekly) }
     })
   }, [userId])
 
@@ -31,7 +32,7 @@ export default function PushSettings({ userId }: { userId: string }) {
     try { const n = await testPush(); toast(n ? 'Inviata! Dovrebbe arrivare tra un attimo.' : 'Nessun dispositivo iscritto: riattiva le notifiche.') } catch (e) { toast(niceError(e)) }
     setBusy(false)
   }
-  async function save(p: { notify_expiry?: boolean; notify_hour?: number }) {
+  async function save(p: { notify_expiry?: boolean; notify_hour?: number; notify_weekly?: boolean }) {
     const { error } = await supabase.from('profiles').update(p).eq('id', userId)
     if (error) toast(niceError(error))
   }
@@ -58,12 +59,16 @@ export default function PushSettings({ userId }: { userId: string }) {
           </div>
         </>
       )}
-      <h4>Avviso scadenze</h4>
+      <h4>Avvisi scadenze</h4>
       <label className="toggle">
         <input type="checkbox" checked={expiry} onChange={e => { setExpiry(e.target.checked); save({ notify_expiry: e.target.checked }) }} />
         <span>Ogni giorno, se qualcosa scade oggi o domani</span>
       </label>
-      {expiry && (
+      <label className="toggle">
+        <input type="checkbox" checked={weekly} onChange={e => { setWeekly(e.target.checked); save({ notify_weekly: e.target.checked }) }} />
+        <span>Il lunedì, il riepilogo delle scadenze della settimana</span>
+      </label>
+      {(expiry || weekly) && (
         <label>Alle ore
           <select value={hour} onChange={e => { const h = Number(e.target.value); setHour(h); save({ notify_hour: h }) }}>
             {HOURS.map(h => <option key={h} value={h}>{String(h).padStart(2, '0')}:00</option>)}

@@ -196,7 +196,7 @@ async function callGemini(key: string, model: string, images: string[], text: st
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
     body: JSON.stringify({ contents: [{ role: 'user', parts }], generationConfig }),
-    signal: AbortSignal.timeout(70_000),
+    signal: AbortSignal.timeout(35_000),
   })
   const j = await r.json().catch(() => ({}))
   return { status: r.status, body: j as Record<string, any> }
@@ -214,6 +214,7 @@ async function askGemini(key: string, userId: string, images: string[], text: st
     await db.from('ai_quota_exhausted').upsert({ user_id: userId, model, until: until.toISOString() })
   }
 
+  let overloaded = false
   for (const { model } of (models ?? []) as { model: string }[]) {
     if (blocked.has(model)) continue
     let thinking = true
@@ -222,7 +223,7 @@ async function askGemini(key: string, userId: string, images: string[], text: st
       const t0 = Date.now()
       try { res = await callGemini(key, model, images, text, schema, labels, thinking) } catch (e) {
         // troppo lento o rete giù: non riprovo lo stesso modello (si sforerebbe il tempo massimo), passo al prossimo
-        console.log(model, 'errore di rete', (e as Error).message, `${Date.now() - t0}ms`); break
+        console.log(model, 'errore di rete', (e as Error).message, `${Date.now() - t0}ms`); overloaded = true; break
       }
       console.log(model, res.status, `${Date.now() - t0}ms`, images.length, 'foto')
       const err = res.body?.error
@@ -243,7 +244,7 @@ async function askGemini(key: string, userId: string, images: string[], text: st
       if (res.status === 429) {
         const perDay = /PerDay|per day|daily/i.test(details + msg)
         const delay = Number((details.match(/"retryDelay":"(\d+)/) ?? [])[1] ?? 0)
-        if (!perDay && attempt === 0 && delay > 0 && delay <= 45) { await sleep(delay * 1000 + 500); continue }
+        if (!perDay && attempt === 0 && delay > 0 && delay <= 20) { await sleep(delay * 1000 + 500); continue }
         await exhaust(model, perDay ? nextQuotaReset() : new Date(Date.now() + Math.max(delay, 120) * 1000))
         break
       }
@@ -253,10 +254,12 @@ async function askGemini(key: string, userId: string, images: string[], text: st
       if ((res.status === 400 || res.status === 401 || res.status === 403) && /api key|API_KEY|permission|unauthori/i.test(msg + err?.status)) {
         return { kind: 'badkey', message: 'La chiave Gemini non funziona: controllala o sostituiscila in Altro.' }
       }
-      if (res.status >= 500 && attempt === 0) { await sleep(3000); continue }
+      // 5xx = modello sovraccarico: inutile insistere, si passa subito al prossimo
+      if (res.status >= 500) overloaded = true
       break
     }
   }
+  if (overloaded) return { kind: 'paused', resumeAt: new Date(Date.now() + 3 * 60_000), message: 'Gemini è intasato in questo momento 🥵 Riprovo da solo tra pochi minuti.' }
   const next = [...blocked.values()].sort((a, b) => a.getTime() - b.getTime())[0]
   const resumeAt = next && next.getTime() > Date.now() ? next : new Date(Date.now() + 30 * 60_000)
   return { kind: 'paused', resumeAt, message: 'Gemini ha mangiato troppo per oggi 😵 Riprendo da solo appena si libera.' }
@@ -289,6 +292,7 @@ const setSession = (id: string, patch: Record<string, unknown>) =>
   db.from('shopping_sessions').update({ ...patch, updated_at: new Date().toISOString() }).eq('id', id)
 
 async function processSession(sessionId: string) {
+  const started = Date.now()
   const { data: claimed } = await db.rpc('claim_session', { p_session: sessionId })
   const s = (claimed as Record<string, any>[] | null)?.[0]
   if (!s) return
@@ -337,13 +341,14 @@ async function processSession(sessionId: string) {
       }
       if (res.kind === 'paused') {
         await setSession(sessionId, { status: 'in_pausa', resume_at: res.resumeAt.toISOString(), error: res.message })
-        if (!String(s.error ?? '').startsWith('Gemini ha mangiato')) await notify(s.created_by, '😵 Gemini ha fatto indigestione', 'Ho finito la quota gratuita di oggi: finisco di leggere la spesa appena si libera.')
+        if (res.message.startsWith('Gemini ha mangiato') && !String(s.error ?? '').startsWith('Gemini ha mangiato')) await notify(s.created_by, '😵 Gemini ha fatto indigestione', 'Ho finito la quota gratuita di oggi: finisco di leggere la spesa appena si libera.')
         return
       }
 
       // casi difficili: un secondo parere dal modello "pro", se ha ancora quota
       let items: AiItem[] = Array.isArray(res.data.items) ? res.data.items : []
-      if (items.some(i => i.confidence === 'bassa')) {
+      // secondo parere solo se c'è tempo (la funzione ha un tempo massimo) e serve davvero
+      if (items.some(i => i.confidence === 'bassa') && Date.now() - started < 45_000) {
         const pro = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'pro', labels)
         if (pro.kind === 'ok' && Array.isArray(pro.data.items) && pro.data.items.length) { res = pro; items = pro.data.items }
       }

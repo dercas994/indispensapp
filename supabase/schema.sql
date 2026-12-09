@@ -860,3 +860,11 @@ grant execute on function public.memory_key(text, text) to authenticated;
 -- scatto guidato: ogni foto sa a quale confezione appartiene e se è il fronte o la data
 alter table public.session_photos add column if not exists item_no int;
 alter table public.session_photos add column if not exists role text check (role in ('fronte', 'data', 'extra'));
+
+-- 2026-12-09: modelli aggiornati (i 2.5 non sono più disponibili per le nuove chiavi; Gemini 3 flash spesso sovraccarico)
+-- leggero: gemini-3.5-flash-lite (5), gemini-flash-lite-latest (10), gemini-flash-latest (30); pro: gemini-3.5-flash (10)
+
+-- riepilogo del lunedì (attivo di default per tutti)
+alter table public.profiles add column if not exists notify_weekly boolean not null default true;
+alter table public.profiles add column if not exists last_weekly_notice date;
+-- (cron "indispensapp-spesa" portato a ogni 3 minuti per riprendere prima le spese in pausa)
