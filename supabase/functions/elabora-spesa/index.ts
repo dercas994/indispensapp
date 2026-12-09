@@ -98,7 +98,7 @@ async function fillPrices(hubId: string, rows: Record<string, any>[]) {
 /* ------------------------------------------------------------------ */
 interface AiItem {
   name: string; brand?: string; size?: string; category: string; quantity: number; location: string
-  expires_on?: string | null; expiry_source: string; confidence: string; note?: string; photos: number[]; front_photo?: number
+  expires_on?: string | null; expiry_source: string; confidence: string; note?: string; photos: number[]; front_photo?: number; item_no?: number
 }
 
 const SCHEMA = {
@@ -121,6 +121,7 @@ const SCHEMA = {
           note: { type: 'STRING' },
           photos: { type: 'ARRAY', items: { type: 'INTEGER' } },
           front_photo: { type: 'INTEGER' },
+          item_no: { type: 'INTEGER' },
         },
         required: ['name', 'category', 'quantity', 'location', 'expiry_source', 'confidence', 'photos'],
       },
@@ -129,8 +130,15 @@ const SCHEMA = {
   required: ['items'],
 }
 
-function prompt(n: number, kind: string, today: string, known: string[] = []) {
-  const mode = kind === 'cumulativa'
+interface Photo { id: string; path: string; thumb_path: string | null; item_no: number | null; role: string | null }
+
+function prompt(n: number, kind: string, today: string, known: string[] = [], guided = false) {
+  const mode = guided
+    ? `Le foto sono già raggruppate per CONFEZIONE: accanto a ogni foto trovi "confezione N" e se è il fronte, la data o una foto in più.
+Ogni confezione N è un oggetto fisico DISTINTO che è stato comprato: restituisci ESATTAMENTE una voce per ogni confezione N (con item_no = N), anche se due confezioni sono identiche. Non unirle tra loro e non dividerle.
+quantity = 1 per ogni confezione, a meno che nella foto del fronte si vedano chiaramente più pezzi uguali separati (allora conta i pezzi).
+La data di una confezione si legge nelle sue foto "data" (retro, tappo, fondo, bordo).`
+    : kind === 'cumulativa'
     ? `La foto mostra PIÙ prodotti insieme (la spesa appoggiata sul tavolo). Elenca ogni prodotto riconoscibile; quantity = numero di confezioni uguali visibili. Le date di solito non si leggono: in quel caso stimale.`
     : `Ogni prodotto è fotografato di solito con 1 o 2 foto CONSECUTIVE: il fronte e il punto con la data di scadenza (a volte la data è nella stessa foto del fronte). Abbina le foto dello stesso prodotto in un'unica voce. Se più confezioni uguali compaiono nella stessa foto, usa quantity per contarle. Se due voci sono lo stesso prodotto con la stessa scadenza, uniscile sommando quantity.`
   return `Sei il lettore di etichette di "Indispensapp", un'app italiana per gestire dispensa, frigo e scadenze.
@@ -177,9 +185,9 @@ type GeminiResult =
   | { kind: 'paused'; resumeAt: Date; message: string }
   | { kind: 'badkey'; message: string }
 
-async function callGemini(key: string, model: string, images: string[], text: string, schema: unknown) {
+async function callGemini(key: string, model: string, images: string[], text: string, schema: unknown, labels?: string[]) {
   const parts: unknown[] = [{ text }]
-  images.forEach((b64, i) => { parts.push({ text: `Foto ${i}:` }); parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } }) })
+  images.forEach((b64, i) => { parts.push({ text: labels?.[i] ?? `Foto ${i}:` }); parts.push({ inline_data: { mime_type: 'image/jpeg', data: b64 } }) })
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -194,7 +202,7 @@ async function callGemini(key: string, model: string, images: string[], text: st
 }
 
 /** Prova i modelli del livello indicato, uno dopo l'altro, saltando quelli senza quota. */
-async function askGemini(key: string, userId: string, images: string[], text: string, schema: unknown, tier: 'leggero' | 'pro'): Promise<GeminiResult> {
+async function askGemini(key: string, userId: string, images: string[], text: string, schema: unknown, tier: 'leggero' | 'pro', labels?: string[]): Promise<GeminiResult> {
   const nowIso = new Date().toISOString()
   const [{ data: models }, { data: ex }] = await Promise.all([
     db.from('ai_models').select('model').eq('enabled', true).eq('tier', tier).order('rank'),
@@ -210,7 +218,7 @@ async function askGemini(key: string, userId: string, images: string[], text: st
     if (blocked.has(model)) continue
     for (let attempt = 0; attempt < 2; attempt++) {
       let res: { status: number; body: Record<string, any> }
-      try { res = await callGemini(key, model, images, text, schema) } catch (e) {
+      try { res = await callGemini(key, model, images, text, schema, labels) } catch (e) {
         console.log(model, 'errore di rete', (e as Error).message); await sleep(2000); continue
       }
       const err = res.body?.error
@@ -280,9 +288,16 @@ async function processSession(sessionId: string) {
   const s = (claimed as Record<string, any>[] | null)?.[0]
   if (!s) return
   try {
-    const { data: photos } = await db.from('session_photos').select('id, path, thumb_path')
-      .eq('session_id', sessionId).eq('processed', false).eq('is_receipt', false).order('created_at').limit(BATCH)
-    if (!photos?.length) return await finish(sessionId)
+    const { data: pending } = await db.from('session_photos').select('id, path, thumb_path, item_no, role')
+      .eq('session_id', sessionId).eq('processed', false).eq('is_receipt', false).order('created_at').limit(40)
+    if (!pending?.length) return await finish(sessionId)
+    // un gruppo di ~12 foto, senza spezzare le foto della stessa confezione
+    const photos: Photo[] = []
+    for (const p of pending as Photo[]) {
+      const last = photos[photos.length - 1]
+      if (photos.length >= BATCH && (p.item_no == null || !last || p.item_no !== last.item_no)) break
+      photos.push(p)
+    }
 
     const { data: memory } = await db.from('product_memory').select('*').eq('hub_id', s.hub_id).order('times', { ascending: false }).limit(150)
     const mem = (memory ?? []) as Record<string, any>[]
@@ -295,7 +310,7 @@ async function processSession(sessionId: string) {
     }
 
     const images: string[] = []
-    const used: typeof photos = []
+    const used: Photo[] = []
     for (const p of photos) {
       const { data, error } = await db.storage.from('scansioni').download(p.path)
       if (error || !data) { console.log('foto mancante', p.path, error?.message); continue }
@@ -306,8 +321,11 @@ async function processSession(sessionId: string) {
     if (missing.length) await db.from('session_photos').update({ processed: true }).in('id', missing.map(p => p.id))
 
     if (images.length) {
-      const text = prompt(images.length, s.kind, todayRome(), known)
-      let res = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'leggero')
+      const guided = s.kind !== 'cumulativa' && used.every(p => p.item_no != null)
+      const roleName: Record<string, string> = { fronte: 'fronte', data: 'data di scadenza', extra: 'foto in più' }
+      const labels = guided ? used.map((p, i) => `Foto ${i} (confezione ${p.item_no}, ${roleName[p.role ?? 'extra'] ?? 'foto'}):`) : undefined
+      const text = prompt(images.length, s.kind, todayRome(), known, guided)
+      let res = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'leggero', labels)
       if (res.kind === 'badkey') {
         await setSession(sessionId, { status: 'errore', error: res.message })
         return void await notify(s.created_by, '🔑 La chiave Gemini non funziona', 'Controllala o sostituiscila in Altro, poi premi Riprova.')
@@ -321,7 +339,7 @@ async function processSession(sessionId: string) {
       // casi difficili: un secondo parere dal modello "pro", se ha ancora quota
       let items: AiItem[] = Array.isArray(res.data.items) ? res.data.items : []
       if (items.some(i => i.confidence === 'bassa')) {
-        const pro = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'pro')
+        const pro = await askGemini(key as string, s.created_by, images, text, SCHEMA, 'pro', labels)
         if (pro.kind === 'ok' && Array.isArray(pro.data.items) && pro.data.items.length) { res = pro; items = pro.data.items }
       }
 
@@ -337,8 +355,11 @@ async function processSession(sessionId: string) {
         let note = (i.note ?? '').trim()
         if (source === 'stimata' && m?.typical_days) { expires = addDays(today, m.typical_days); note = `di solito in casa tua dura ${m.typical_days} giorni` }
         if (!expires) { expires = addDays(today, CATEGORY_DAYS[category]); source = 'stimata' }
-        const idx = (i.photos ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < used.length)
-        const front = Number.isInteger(i.front_photo) && i.front_photo! >= 0 && i.front_photo! < used.length ? i.front_photo! : idx[0]
+        const idx = guided && Number.isInteger(i.item_no)
+          ? used.map((p, n) => (p.item_no === i.item_no ? n : -1)).filter(n => n >= 0)
+          : (i.photos ?? []).filter(n => Number.isInteger(n) && n >= 0 && n < used.length)
+        const frontOfItem = guided && Number.isInteger(i.item_no) ? used.findIndex(p => p.item_no === i.item_no && p.role === 'fronte') : -1
+        const front = frontOfItem >= 0 ? frontOfItem : Number.isInteger(i.front_photo) && i.front_photo! >= 0 && i.front_photo! < used.length ? i.front_photo! : idx[0]
         return {
           session_id: sessionId,
           name: (exact?.name ?? i.name.trim()).slice(0, 80),

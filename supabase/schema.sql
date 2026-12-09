@@ -856,3 +856,7 @@ grant execute on function public.memory_key(text, text) to authenticated;
 --  (vedi migrazione "prezzi_collettivi": price_key, price_observations anonime,
 --   price_catalog leggibile da tutti, trigger record_price su products)
 -- =====================================================================
+
+-- scatto guidato: ogni foto sa a quale confezione appartiene e se è il fronte o la data
+alter table public.session_photos add column if not exists item_no int;
+alter table public.session_photos add column if not exists role text check (role in ('fronte', 'data', 'extra'));
